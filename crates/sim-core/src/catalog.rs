@@ -1,0 +1,77 @@
+//! The read model for immutable content.
+//!
+//! The snapshot carries only what changes; airports and aircraft types are
+//! fetched once when a campaign is opened. Keeping them out of the per-frame
+//! snapshot is what lets the snapshot stay small enough to send every tick.
+
+use serde::{Deserialize, Serialize};
+use sim_content::Content;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct Catalog {
+    pub airports: Vec<AirportView>,
+    pub aircraft_types: Vec<AircraftTypeView>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct AirportView {
+    pub code: String,
+    pub name: String,
+    pub city: String,
+    pub country: String,
+    pub lat: f32,
+    pub lon: f32,
+    pub runway_m: u32,
+    pub fee_per_departure: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct AircraftTypeView {
+    pub id: String,
+    pub name: String,
+    pub seats: u32,
+    pub range_km: f32,
+    pub cruise_kmh: f32,
+    pub price: f64,
+    pub min_runway_m: u32,
+    pub turnaround_min: u32,
+}
+
+impl Catalog {
+    pub fn of(content: &Content) -> Self {
+        Self {
+            airports: content
+                .airports()
+                .map(|a| AirportView {
+                    code: a.code.clone(),
+                    name: a.name.clone(),
+                    city: a.city.clone(),
+                    country: a.country.clone(),
+                    lat: a.lat,
+                    lon: a.lon,
+                    runway_m: a.runway_m,
+                    fee_per_departure: a.fee_per_departure,
+                })
+                .collect(),
+            aircraft_types: content
+                .aircraft_types()
+                .map(|t| AircraftTypeView {
+                    id: t.id.clone(),
+                    name: t.name.clone(),
+                    seats: t.seats,
+                    range_km: t.range_km,
+                    cruise_kmh: t.cruise_kmh,
+                    price: t.price,
+                    min_runway_m: t.min_runway_m,
+                    turnaround_min: t.turnaround_min,
+                })
+                .collect(),
+        }
+    }
+}

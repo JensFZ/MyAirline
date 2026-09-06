@@ -1,0 +1,168 @@
+/*
+ * Design tokens.
+ *
+ * The game has two visual modes, and they are deliberately different rather
+ * than one theme with a switch: the management screens are a light, dense,
+ * chrome-heavy information surface, while the live view is a dark full-bleed
+ * map with a floating HUD. Every screen composes from these tokens, so the
+ * look cannot drift screen by screen.
+ *
+ * Densities: `comfortable` on pointer devices, `touch` below 900 px. Row
+ * heights and hit targets come from here, never from a component.
+ */
+
+:root {
+  /* --- management surface (light) --- */
+  --bg-app: #e8e6e0;
+  --bg-panel: #f6f5f1;
+  --bg-panel-alt: #eeece6;
+  --bg-row: #fbfaf7;
+  --bg-row-alt: #f1efe9;
+  --bg-row-hover: #e4efdc;
+  --bg-row-selected: #cfe0f5;
+
+  /* --- chrome (dark bars and sidebar) --- */
+  --bg-chrome: #26262a;
+  --bg-chrome-dark: #17171a;
+  --bg-chrome-hover: #34343a;
+  --fg-chrome: #d7d5cf;
+  --fg-chrome-dim: #8b8983;
+
+  /* --- text --- */
+  --fg: #1d1c19;
+  --fg-muted: #6b6862;
+  --fg-faint: #9a978f;
+  --fg-inverse: #f6f5f1;
+
+  /* --- lines --- */
+  --line: #cdcac2;
+  --line-strong: #a9a59c;
+  --line-chrome: #3a3a40;
+
+  /* --- accents --- */
+  --accent: #c1272d;        /* active navigation, destructive actions */
+  --accent-soft: #e8494f;
+  --highlight: #f2b705;     /* the trailer's yellow: callouts, warnings */
+  --link: #2f6fb0;
+
+  /* --- value scale: used by chips, bars and any number that carries a
+         judgement. Five steps, never more; more would stop reading at a
+         glance, which is the entire point of a colour-coded table. --- */
+  --value-great: #2f7d32;
+  --value-good: #6aa84f;
+  --value-ok: #c9a227;
+  --value-poor: #d97706;
+  --value-bad: #b3261e;
+
+  --value-great-bg: #dcf0dc;
+  --value-good-bg: #e8f2de;
+  --value-ok-bg: #faf1cf;
+  --value-poor-bg: #fbe6cc;
+  --value-bad-bg: #f9dcda;
+
+  /* --- money --- */
+  --money-positive: #2f7d32;
+  --money-negative: #b3261e;
+
+  /* --- typography --- */
+  --font-ui: "Segoe UI", Inter, -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+  --font-num: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, monospace;
+  --text-xs: 10px;
+  --text-sm: 11px;
+  --text-base: 12px;
+  --text-md: 13px;
+  --text-lg: 15px;
+  --text-xl: 19px;
+
+  /* --- spacing --- */
+  --space-1: 2px;
+  --space-2: 4px;
+  --space-3: 6px;
+  --space-4: 8px;
+  --space-5: 12px;
+  --space-6: 16px;
+  --space-7: 24px;
+
+  /* --- density: comfortable (pointer) --- */
+  --row-height: 26px;
+  --header-height: 24px;
+  --titlebar-height: 26px;
+  --tabbar-height: 24px;
+  --statusbar-height: 22px;
+  --sidebar-width: 148px;
+  --hit-target: 22px;
+
+  --radius: 2px;
+  --shadow-panel: 0 1px 3px rgba(0, 0, 0, 0.18);
+  --shadow-float: 0 4px 16px rgba(0, 0, 0, 0.28);
+}
+
+/*
+ * Touch density. Row height and hit targets grow well past the pointer
+ * values — a 26 px row is unusable with a thumb. This is a token change, not
+ * a component change, which is why every table gets it for free.
+ */
+@media (pointer: coarse), (max-width: 900px) {
+  :root {
+    --row-height: 40px;
+    --header-height: 34px;
+    --titlebar-height: 40px;
+    --tabbar-height: 38px;
+    --statusbar-height: 0px;
+    --hit-target: 44px;
+    --text-sm: 12px;
+    --text-base: 13px;
+    --text-md: 14px;
+  }
+}
+
+/* --- live view (dark) --------------------------------------------------- */
+.theme-live {
+  --bg-app: #0d1117;
+  --bg-panel: rgba(18, 22, 28, 0.92);
+  --bg-panel-alt: rgba(28, 33, 41, 0.92);
+  --bg-row: rgba(20, 25, 32, 0.8);
+  --bg-row-alt: rgba(26, 31, 39, 0.8);
+  --bg-row-hover: rgba(46, 56, 70, 0.9);
+  --bg-row-selected: rgba(52, 78, 112, 0.9);
+  --fg: #e6e3dc;
+  --fg-muted: #9aa4b0;
+  --fg-faint: #6b7482;
+  --line: #2a323c;
+  --line-strong: #3d4650;
+}
+
+/* --- reset -------------------------------------------------------------- */
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+  overscroll-behavior: none;
+}
+
+body {
+  background: var(--bg-app);
+  color: var(--fg);
+  font-family: var(--font-ui);
+  font-size: var(--text-base);
+  line-height: 1.35;
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+}
+
+/* Numbers in tables must align vertically or they cannot be compared by eye. */
+.num {
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}

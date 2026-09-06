@@ -1,0 +1,973 @@
+//! The orchestrator: the one place where world state changes.
+//!
+//! Everything else in the workspace is either data (`sim-content`) or a pure
+//! rule function (`sim-econ`, `sim-ops`, `sim-ai`). Keeping all mutation here
+//! is what makes the determinism guarantee checkable: given a seed and a list
+//! of commands, this file is the entire causal chain.
+
+use crate::bridge_id::{decode, encode};
+use crate::command::{Command, Rejection};
+use crate::event::Event;
+use crate::ids::{AircraftId, AirportId, RouteId};
+use crate::money::Money;
+use crate::rng::Stream;
+use crate::snapshot::Snapshot;
+use crate::time::Date;
+use crate::world::{Aircraft, AircraftStatus, DayLedger, Route, World};
+use sim_content::{distance_km, Content};
+use sim_econ::Offer;
+use sim_ops::LegBlocker;
+
+/// Aircraft only depart within this window. Without it, a fleet would fly
+/// round the clock and load factors would never reflect a realistic schedule.
+const FIRST_DEPARTURE_MINUTE: u32 = 360; // 06:00
+const LAST_DEPARTURE_MINUTE: u32 = 1_320; // 22:00
+
+/// Two years of daily ledgers is enough for every chart the UI draws; beyond
+/// that the history would grow a save file without anyone reading it.
+const HISTORY_DAYS: usize = 730;
+
+pub struct Sim {
+    world: World,
+    content: Content,
+}
+
+impl Sim {
+    pub fn new(world: World, content: Content) -> Self {
+        let mut sim = Self { world, content };
+        // A fresh world starts at midnight, so give day 0 its schedule and
+        // demand right away rather than only after the first rollover.
+        sim.begin_day();
+        sim
+    }
+
+    pub fn world(&self) -> &World {
+        &self.world
+    }
+
+    pub fn content(&self) -> &Content {
+        &self.content
+    }
+
+    pub fn snapshot(&self) -> Snapshot {
+        Snapshot::of(&self.world)
+    }
+
+    pub fn apply(&mut self, command: Command) -> Vec<Event> {
+        let mut events = Vec::new();
+        if let Err(reason) = self.dispatch(command, &mut events) {
+            events.push(Event::CommandRejected { reason });
+        }
+        events
+    }
+
+    fn dispatch(&mut self, command: Command, events: &mut Vec<Event>) -> Result<(), Rejection> {
+        match command {
+            Command::Tick { minutes } => {
+                self.tick(minutes, events);
+                Ok(())
+            }
+            Command::SkipDay => {
+                self.tick(self.world.time.minutes_until_next_day(), events);
+                Ok(())
+            }
+            Command::OpenRoute {
+                origin,
+                destination,
+                price,
+                daily_frequency,
+            } => self.open_route(&origin, &destination, price, daily_frequency),
+            Command::CloseRoute { route_id } => {
+                let id: RouteId = self.route_id(&route_id)?;
+                // Aircraft are released rather than stranded: an aircraft
+                // pointing at a closed route would silently stop earning.
+                for (_, aircraft) in self.world.aircraft.iter_mut() {
+                    if aircraft.route == Some(id) {
+                        aircraft.route = None;
+                    }
+                }
+                self.world.routes.remove(id);
+                Ok(())
+            }
+            Command::SetRoutePrice { route_id, price } => {
+                if !(1.0..=100_000.0).contains(&price) {
+                    return Err(Rejection::OutOfRange {
+                        what: "price".into(),
+                    });
+                }
+                let id = self.route_id(&route_id)?;
+                self.world.routes[id].price = Money::from_f64(price);
+                self.plan_route_day(id);
+                Ok(())
+            }
+            Command::SetRouteFrequency {
+                route_id,
+                daily_frequency,
+            } => {
+                if !(1..=24).contains(&daily_frequency) {
+                    return Err(Rejection::OutOfRange {
+                        what: "dailyFrequency".into(),
+                    });
+                }
+                let id = self.route_id(&route_id)?;
+                self.world.routes[id].daily_frequency = daily_frequency;
+                self.plan_route_day(id);
+                Ok(())
+            }
+            Command::BuyAircraft { type_id } => self.buy_aircraft(&type_id),
+            Command::SellAircraft { aircraft_id } => {
+                let id = self.aircraft_id(&aircraft_id)?;
+                if !matches!(self.world.aircraft[id].status, AircraftStatus::Idle) {
+                    return Err(Rejection::AircraftBusy);
+                }
+                let aircraft = &self.world.aircraft[id];
+                let list_price = self
+                    .content
+                    .aircraft_type(&aircraft.type_id)
+                    .map(|t| t.price)
+                    .unwrap_or(0.0);
+                // Resale tracks condition, with a fixed haircut for the fact
+                // that it is now a used aircraft.
+                let resale = list_price * 0.72 * (aircraft.condition as f64 / 100.0);
+                self.world.airline.cash += Money::from_f64(resale);
+                self.world.aircraft.remove(id);
+                Ok(())
+            }
+            Command::AssignAircraft {
+                aircraft_id,
+                route_id,
+            } => {
+                let ac_id = self.aircraft_id(&aircraft_id)?;
+                let rt_id = self.route_id(&route_id)?;
+                if !matches!(self.world.aircraft[ac_id].status, AircraftStatus::Idle) {
+                    return Err(Rejection::AircraftBusy);
+                }
+                self.world.aircraft[ac_id].route = Some(rt_id);
+                // The route's schedule depends on how many aircraft serve it,
+                // so it has to be recomputed now rather than at next midnight
+                // — otherwise a route opened and staffed today flies nothing.
+                self.plan_route_day(rt_id);
+                Ok(())
+            }
+            Command::UnassignAircraft { aircraft_id } => {
+                let id = self.aircraft_id(&aircraft_id)?;
+                let previous = self.world.aircraft[id].route.take();
+                if let Some(route) = previous {
+                    self.plan_route_day(route);
+                }
+                Ok(())
+            }
+            Command::SendToMaintenance { aircraft_id } => {
+                let id = self.aircraft_id(&aircraft_id)?;
+                if !matches!(self.world.aircraft[id].status, AircraftStatus::Idle) {
+                    return Err(Rejection::AircraftBusy);
+                }
+                let aircraft = &self.world.aircraft[id];
+                let list_price = self
+                    .content
+                    .aircraft_type(&aircraft.type_id)
+                    .map(|t| t.price)
+                    .unwrap_or(0.0);
+                let cost =
+                    Money::from_f64(sim_ops::maintenance_cost(list_price, aircraft.condition));
+                if self.world.airline.cash < cost {
+                    return Err(Rejection::InsufficientFunds {
+                        needed: cost.units(),
+                        available: self.world.airline.cash.units(),
+                    });
+                }
+                let minutes = sim_ops::maintenance_minutes(aircraft.condition);
+                self.world.airline.cash -= cost;
+                self.world.today.maintenance_cost += cost;
+                self.world.aircraft[id].status = AircraftStatus::Maintenance {
+                    minutes_remaining: minutes,
+                };
+                Ok(())
+            }
+        }
+    }
+
+    // ---- command helpers -------------------------------------------------
+
+    fn route_id(&self, raw: &str) -> Result<RouteId, Rejection> {
+        decode::<RouteId>(raw)
+            .filter(|id| self.world.routes.contains_key(*id))
+            .ok_or_else(|| Rejection::UnknownEntity {
+                id: raw.to_string(),
+            })
+    }
+
+    fn aircraft_id(&self, raw: &str) -> Result<AircraftId, Rejection> {
+        decode::<AircraftId>(raw)
+            .filter(|id| self.world.aircraft.contains_key(*id))
+            .ok_or_else(|| Rejection::UnknownEntity {
+                id: raw.to_string(),
+            })
+    }
+
+    fn open_route(
+        &mut self,
+        origin: &str,
+        destination: &str,
+        price: f64,
+        daily_frequency: u32,
+    ) -> Result<(), Rejection> {
+        if origin.eq_ignore_ascii_case(destination) {
+            return Err(Rejection::DegenerateRoute);
+        }
+        if !(1.0..=100_000.0).contains(&price) {
+            return Err(Rejection::OutOfRange {
+                what: "price".into(),
+            });
+        }
+        if !(1..=24).contains(&daily_frequency) {
+            return Err(Rejection::OutOfRange {
+                what: "dailyFrequency".into(),
+            });
+        }
+        let from = self
+            .content
+            .airport(&origin.to_ascii_uppercase())
+            .ok_or_else(|| Rejection::UnknownAirport {
+                code: origin.to_string(),
+            })?;
+        let to = self
+            .content
+            .airport(&destination.to_ascii_uppercase())
+            .ok_or_else(|| Rejection::UnknownAirport {
+                code: destination.to_string(),
+            })?;
+
+        let route = Route {
+            origin: AirportId::new(&from.code),
+            destination: AirportId::new(&to.code),
+            distance_km: distance_km(from, to),
+            price: Money::from_f64(price),
+            daily_frequency,
+            active: true,
+            flights_today: 0,
+            departures_planned_today: 0,
+            pax_pool: 0,
+            pax_carried_today: 0,
+        };
+        let id = self.world.routes.insert(route);
+        self.plan_route_day(id);
+        Ok(())
+    }
+
+    fn buy_aircraft(&mut self, type_id: &str) -> Result<(), Rejection> {
+        let aircraft_type = self
+            .content
+            .aircraft_type(type_id)
+            .ok_or_else(|| Rejection::UnknownAircraftType {
+                type_id: type_id.to_string(),
+            })?
+            .clone();
+        let price = Money::from_f64(aircraft_type.price);
+        if self.world.airline.cash < price {
+            return Err(Rejection::InsufficientFunds {
+                needed: price.units(),
+                available: self.world.airline.cash.units(),
+            });
+        }
+        self.world.airline.cash -= price;
+
+        let base = self.world.airline.home_base;
+        let serial = self.world.aircraft.len() + 1;
+        self.world.aircraft.insert(Aircraft {
+            registration: format!("D-A{:03}", serial),
+            type_id: aircraft_type.id.clone(),
+            seats: aircraft_type.seats,
+            cruise_kmh: aircraft_type.cruise_kmh,
+            fuel_per_km: aircraft_type.fuel_per_km,
+            condition: 100.0,
+            location: base,
+            status: AircraftStatus::Idle,
+            route: None,
+        });
+        Ok(())
+    }
+
+    // ---- the tick loop ---------------------------------------------------
+
+    /// Advances the world by `minutes`, crossing midnight as often as needed.
+    /// Callers never have to care whether their step lands inside a day.
+    pub fn tick(&mut self, minutes: u32, events: &mut Vec<Event>) {
+        let mut remaining = minutes;
+        while remaining > 0 {
+            let until_midnight = self.world.time.minutes_until_next_day();
+            let step = remaining.min(until_midnight);
+            for _ in 0..step {
+                // The clock moves inside the loop, not after it: departures
+                // are gated on the time of day, so a batched tick has to walk
+                // past 06:00 the same way a minute-by-minute one does.
+                self.tick_one_minute(events);
+                self.world.time = self.world.time.advanced_by(1);
+            }
+            remaining -= step;
+            if step == until_midnight {
+                self.end_day(events);
+                self.begin_day();
+            }
+        }
+    }
+
+    fn tick_one_minute(&mut self, events: &mut Vec<Event>) {
+        self.advance_aircraft_timers(events);
+        self.dispatch_departures(events);
+    }
+
+    fn advance_aircraft_timers(&mut self, events: &mut Vec<Event>) {
+        let ids: Vec<AircraftId> = self.world.aircraft.keys().collect();
+        for id in ids {
+            let status = self.world.aircraft[id].status;
+            let next = match status {
+                AircraftStatus::Idle => continue,
+                AircraftStatus::InFlight { minutes_remaining } => {
+                    if minutes_remaining > 1 {
+                        AircraftStatus::InFlight {
+                            minutes_remaining: minutes_remaining - 1,
+                        }
+                    } else {
+                        self.complete_flight(id, events);
+                        continue;
+                    }
+                }
+                AircraftStatus::Turnaround { minutes_remaining }
+                | AircraftStatus::Maintenance { minutes_remaining } => {
+                    if minutes_remaining > 1 {
+                        match status {
+                            AircraftStatus::Turnaround { .. } => AircraftStatus::Turnaround {
+                                minutes_remaining: minutes_remaining - 1,
+                            },
+                            _ => AircraftStatus::Maintenance {
+                                minutes_remaining: minutes_remaining - 1,
+                            },
+                        }
+                    } else {
+                        if matches!(status, AircraftStatus::Maintenance { .. }) {
+                            self.world.aircraft[id].condition = 100.0;
+                        }
+                        AircraftStatus::Idle
+                    }
+                }
+            };
+            self.world.aircraft[id].status = next;
+        }
+    }
+
+    /// Called on the minute a flight lands: books the revenue, moves the
+    /// aircraft and starts its turnaround.
+    fn complete_flight(&mut self, id: AircraftId, events: &mut Vec<Event>) {
+        let Some(route_id) = self.world.aircraft[id].route else {
+            self.world.aircraft[id].status = AircraftStatus::Idle;
+            return;
+        };
+        let Some(route) = self.world.routes.get(route_id) else {
+            self.world.aircraft[id].status = AircraftStatus::Idle;
+            return;
+        };
+        let route_price = route.price;
+        let distance = route.distance_km;
+        let origin = route.origin;
+        let destination = route.destination;
+
+        let aircraft = &self.world.aircraft[id];
+        let seats = aircraft.seats;
+        let type_id = aircraft.type_id.clone();
+        let registration = aircraft.registration.clone();
+
+        // Passengers were drawn at departure and parked in the ledger's
+        // running totals; the fare is booked on arrival so a cancelled flight
+        // never earns.
+        let pax = self.pax_for_departure(route_id, seats);
+        let revenue = route_price * pax as i64;
+
+        let turnaround_base = self
+            .content
+            .aircraft_type(&type_id)
+            .map(|t| t.turnaround_min)
+            .unwrap_or(45);
+        let load_factor = if seats == 0 {
+            0.0
+        } else {
+            pax as f32 / seats as f32
+        };
+
+        self.world.airline.cash += revenue;
+        self.world.today.revenue += revenue;
+        self.world.today.passengers += pax;
+        self.world.today.seats_offered += seats;
+        self.world.today.flights_completed += 1;
+
+        let landed_at = if self.world.aircraft[id].location == origin {
+            destination
+        } else {
+            origin
+        };
+        let aircraft = &mut self.world.aircraft[id];
+        aircraft.location = landed_at;
+        aircraft.condition = (aircraft.condition - sim_ops::condition_loss(distance)).max(0.0);
+        aircraft.status = AircraftStatus::Turnaround {
+            minutes_remaining: sim_ops::turnaround_minutes(turnaround_base, load_factor),
+        };
+
+        events.push(Event::FlightArrived {
+            aircraft_id: encode(id),
+            registration,
+            destination: landed_at.to_string(),
+            revenue: revenue.units(),
+        });
+    }
+
+    /// Draws this departure's share of the route's daily passenger pool.
+    fn pax_for_departure(&mut self, route_id: RouteId, seats: u32) -> u32 {
+        let route = &self.world.routes[route_id];
+        let remaining_departures = route
+            .departures_planned_today
+            .saturating_sub(route.flights_today)
+            .max(1);
+        let fair_share = route.pax_pool / remaining_departures;
+
+        // A little noise so two identical flights do not look copy-pasted in
+        // the ticker; it is drawn from the seeded demand stream, so replays
+        // still match.
+        let jitter = self.world.rngs.gen_range_f32(Stream::Demand, 0.92, 1.08);
+        let pax = ((fair_share as f32 * jitter).round() as u32).min(seats);
+        let route = &mut self.world.routes[route_id];
+        let pax = pax.min(route.pax_pool);
+        route.pax_pool -= pax;
+        route.pax_carried_today += pax;
+        route.flights_today += 1;
+        pax
+    }
+
+    fn dispatch_departures(&mut self, events: &mut Vec<Event>) {
+        let minute = self.world.time.minute_of_day();
+        if !(FIRST_DEPARTURE_MINUTE..=LAST_DEPARTURE_MINUTE).contains(&minute) {
+            return;
+        }
+
+        let ids: Vec<AircraftId> = self.world.aircraft.keys().collect();
+        for id in ids {
+            if !matches!(self.world.aircraft[id].status, AircraftStatus::Idle) {
+                continue;
+            }
+            let Some(route_id) = self.world.aircraft[id].route else {
+                continue;
+            };
+            let Some(route) = self.world.routes.get(route_id) else {
+                continue;
+            };
+            if !route.active || route.flights_today >= route.departures_planned_today {
+                continue;
+            }
+
+            let (origin, destination, distance) =
+                (route.origin, route.destination, route.distance_km);
+            let aircraft = &self.world.aircraft[id];
+            // An aircraft parked somewhere off its route has to be moved by
+            // hand; silently teleporting it would hide a real planning mistake.
+            if aircraft.location != origin && aircraft.location != destination {
+                continue;
+            }
+
+            let Some(aircraft_type) = self.content.aircraft_type(&aircraft.type_id).cloned() else {
+                continue;
+            };
+            let (Some(from), Some(to)) = (
+                self.content.airport(origin.as_str()),
+                self.content.airport(destination.as_str()),
+            ) else {
+                continue;
+            };
+
+            if let Err(blocker) =
+                sim_ops::check_leg(&aircraft_type, aircraft.condition, distance, from, to)
+            {
+                events.push(Event::AircraftGrounded {
+                    aircraft_id: encode(id),
+                    registration: aircraft.registration.clone(),
+                    reason: match blocker {
+                        LegBlocker::OutOfRange => "route is beyond the aircraft's range".into(),
+                        LegBlocker::ConditionTooLow => {
+                            "condition too low, maintenance required".into()
+                        }
+                        LegBlocker::RunwayTooShort {
+                            needed_m,
+                            available_m,
+                        } => {
+                            format!("runway too short: needs {needed_m} m, has {available_m} m")
+                        }
+                    },
+                });
+                // Unassign so the same complaint is not emitted every minute
+                // for the rest of the day.
+                self.world.aircraft[id].route = None;
+                continue;
+            }
+
+            let fee = from.fee_per_departure;
+            let fuel = sim_econ::fuel_cost(
+                distance,
+                aircraft.fuel_per_km,
+                self.content.economy.fuel_price_per_litre,
+            );
+            let crew = sim_econ::crew_cost(
+                distance,
+                aircraft.cruise_kmh,
+                self.content.economy.crew_cost_per_block_hour,
+            );
+
+            let flight_minutes = sim_ops::leg_minutes(distance, aircraft.cruise_kmh);
+            let seats = aircraft.seats;
+            let registration = aircraft.registration.clone();
+            let heading_to = if aircraft.location == origin {
+                destination
+            } else {
+                origin
+            };
+
+            self.world.airline.cash -= Money::from_f64(fee + fuel + crew);
+            self.world.today.airport_fees += Money::from_f64(fee);
+            self.world.today.fuel_cost += Money::from_f64(fuel);
+            self.world.today.crew_cost += Money::from_f64(crew);
+            self.world.aircraft[id].status = AircraftStatus::InFlight {
+                minutes_remaining: flight_minutes,
+            };
+
+            events.push(Event::FlightDeparted {
+                aircraft_id: encode(id),
+                registration,
+                origin: self.world.aircraft[id].location.to_string(),
+                destination: heading_to.to_string(),
+                passengers: 0,
+                seats,
+            });
+        }
+    }
+
+    // ---- day boundaries --------------------------------------------------
+
+    fn begin_day(&mut self) {
+        self.world.today = DayLedger::default();
+        let ids: Vec<RouteId> = self.world.routes.keys().collect();
+        for id in ids {
+            let route = &mut self.world.routes[id];
+            route.flights_today = 0;
+            route.pax_carried_today = 0;
+            self.plan_route_day(id);
+        }
+    }
+
+    /// Recomputes today's schedule and demand for one route. Safe to call in
+    /// the middle of a day: legs already flown and passengers already carried
+    /// are subtracted, so replanning can never hand a route a second full-day
+    /// allowance.
+    fn plan_route_day(&mut self, id: RouteId) {
+        let route = &self.world.routes[id];
+        let assigned: Vec<u32> = self
+            .world
+            .aircraft_on_route(id)
+            .map(|(_, ac)| ac.seats)
+            .collect();
+        if !route.active || assigned.is_empty() {
+            let route = &mut self.world.routes[id];
+            route.departures_planned_today = 0;
+            route.pax_pool = 0;
+            return;
+        }
+
+        // One round trip is two legs, and each assigned aircraft can serve the
+        // frequency independently.
+        let planned_legs = route.daily_frequency * 2 * assigned.len() as u32;
+        let seats_offered: u32 = assigned.iter().sum::<u32>() * route.daily_frequency * 2;
+
+        let (Some(from), Some(to)) = (
+            self.content.airport(route.origin.as_str()),
+            self.content.airport(route.destination.as_str()),
+        ) else {
+            return;
+        };
+
+        let date = self.world.date();
+        let demand = sim_econ::base_daily_demand(
+            from,
+            to,
+            route.distance_km,
+            &self.content.economy,
+            date.weekday(),
+            date.month,
+        );
+        let offer = Offer {
+            price: route.price.units(),
+            seats: seats_offered,
+            reputation: self.world.airline.reputation,
+            frequency: route.daily_frequency * assigned.len() as u32,
+        };
+        let pax = sim_econ::allocate_passengers(
+            demand,
+            &[offer],
+            route.distance_km,
+            &self.content.economy,
+        )[0];
+
+        let route = &mut self.world.routes[id];
+        route.departures_planned_today = planned_legs.max(route.flights_today);
+        route.pax_pool = pax.saturating_sub(route.pax_carried_today);
+    }
+
+    fn end_day(&mut self, events: &mut Vec<Event>) {
+        // Standing maintenance: an aircraft costs money simply by existing,
+        // which is what makes an idle fleet a real mistake.
+        let rate = self.content.economy.daily_maintenance_rate;
+        let mut upkeep = Money::ZERO;
+        for (_, aircraft) in self.world.aircraft.iter() {
+            if let Some(t) = self.content.aircraft_type(&aircraft.type_id) {
+                upkeep += Money::from_f64(t.price * rate);
+            }
+        }
+        self.world.airline.cash -= upkeep;
+        self.world.today.maintenance_cost += upkeep;
+
+        // Reputation drifts toward the load factor achieved: full aircraft
+        // mean the network is serving demand well.
+        let load = self.world.today.load_factor();
+        let target = (load * 100.0).clamp(20.0, 95.0);
+        self.world.airline.reputation += (target - self.world.airline.reputation) * 0.02;
+
+        let ledger = self.world.today.clone();
+        events.push(Event::DayEnded {
+            day: self.world.time.day().saturating_sub(1),
+            revenue: ledger.revenue.units(),
+            expenses: ledger.expenses().units(),
+            profit: ledger.profit().units(),
+            passengers: ledger.passengers,
+            load_factor: ledger.load_factor(),
+            flights: ledger.flights_completed,
+        });
+        if self.world.airline.cash.is_negative() {
+            events.push(Event::CashCritical {
+                cash: self.world.airline.cash.units(),
+            });
+        }
+
+        self.world.history.push(ledger);
+        if self.world.history.len() > HISTORY_DAYS {
+            let excess = self.world.history.len() - HISTORY_DAYS;
+            self.world.history.drain(0..excess);
+        }
+    }
+}
+
+/// Builds a campaign with a starter fleet and no routes — the state a new
+/// game begins in.
+pub fn new_campaign(
+    airline_name: &str,
+    home_base: &str,
+    start_date: Date,
+    seed: u64,
+    content: Content,
+) -> Result<Sim, Rejection> {
+    let base = content
+        .airport(&home_base.to_ascii_uppercase())
+        .ok_or_else(|| Rejection::UnknownAirport {
+            code: home_base.to_string(),
+        })?;
+    let world = World::new(
+        airline_name.to_string(),
+        AirportId::new(&base.code),
+        start_date,
+        seed,
+    );
+    let mut sim = Sim::new(world, content);
+    // Two regional jets: enough to open a route on day one and still leave
+    // working capital, but far too little to coast on.
+    sim.dispatch(
+        Command::BuyAircraft {
+            type_id: "rj-70".into(),
+        },
+        &mut Vec::new(),
+    )?;
+    sim.dispatch(
+        Command::BuyAircraft {
+            type_id: "rj-70".into(),
+        },
+        &mut Vec::new(),
+    )?;
+    Ok(sim)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::time::MINUTES_PER_DAY;
+
+    fn campaign() -> Sim {
+        new_campaign(
+            "Test Air",
+            "EDDF",
+            Date {
+                year: 2000,
+                month: 6,
+                day: 1,
+            },
+            7,
+            Content::embedded().unwrap(),
+        )
+        .expect("campaign starts")
+    }
+
+    fn ids(sim: &Sim) -> (String, String) {
+        let snap = sim.snapshot();
+        (snap.aircraft[0].id.clone(), snap.routes[0].id.clone())
+    }
+
+    #[test]
+    fn a_new_campaign_has_a_fleet_and_cash() {
+        let sim = campaign();
+        let snap = sim.snapshot();
+        assert_eq!(snap.aircraft.len(), 2);
+        assert!(snap.cash > 0.0);
+        assert_eq!(snap.routes.len(), 0);
+    }
+
+    #[test]
+    fn opening_a_route_computes_its_distance() {
+        let mut sim = campaign();
+        sim.apply(Command::OpenRoute {
+            origin: "EDDF".into(),
+            destination: "EDDH".into(),
+            price: 95.0,
+            daily_frequency: 3,
+        });
+        let route = &sim.snapshot().routes[0];
+        // Frankfurt to Hamburg is about 400 km.
+        assert!(
+            (380.0..430.0).contains(&route.distance_km),
+            "got {}",
+            route.distance_km
+        );
+    }
+
+    #[test]
+    fn a_route_to_itself_is_rejected() {
+        let mut sim = campaign();
+        let events = sim.apply(Command::OpenRoute {
+            origin: "EDDF".into(),
+            destination: "eddf".into(),
+            price: 95.0,
+            daily_frequency: 1,
+        });
+        assert!(matches!(
+            events.as_slice(),
+            [Event::CommandRejected {
+                reason: Rejection::DegenerateRoute
+            }]
+        ));
+    }
+
+    #[test]
+    fn an_unknown_airport_is_rejected() {
+        let mut sim = campaign();
+        let events = sim.apply(Command::OpenRoute {
+            origin: "ZZZZ".into(),
+            destination: "EDDH".into(),
+            price: 95.0,
+            daily_frequency: 1,
+        });
+        assert!(matches!(
+            events.as_slice(),
+            [Event::CommandRejected {
+                reason: Rejection::UnknownAirport { .. }
+            }]
+        ));
+    }
+
+    #[test]
+    fn a_flown_day_produces_flights_and_revenue() {
+        let mut sim = campaign();
+        sim.apply(Command::OpenRoute {
+            origin: "EDDF".into(),
+            destination: "EDDH".into(),
+            price: 95.0,
+            daily_frequency: 3,
+        });
+        let (aircraft, route) = ids(&sim);
+        sim.apply(Command::AssignAircraft {
+            aircraft_id: aircraft,
+            route_id: route,
+        });
+
+        let events = sim.apply(Command::SkipDay);
+        let snap = sim.snapshot();
+
+        assert!(
+            events
+                .iter()
+                .any(|e| matches!(e, Event::FlightArrived { .. })),
+            "expected arrivals, got {events:?}"
+        );
+        assert!(events.iter().any(|e| matches!(e, Event::DayEnded { .. })));
+        // The day just ended, so the running ledger has been reset; the day
+        // that was flown is in history.
+        let flown = sim.world().history.last().expect("a day in history");
+        assert!(flown.flights_completed > 0, "no flights completed");
+        assert!(flown.revenue > Money::ZERO, "no revenue booked");
+        assert!(flown.load_factor() > 0.0);
+        assert_eq!(snap.day, 1);
+    }
+
+    #[test]
+    fn an_unassigned_fleet_only_burns_money() {
+        let mut sim = campaign();
+        let before = sim.snapshot().cash;
+        sim.apply(Command::SkipDay);
+        let after = sim.snapshot().cash;
+        assert!(
+            after < before,
+            "idle fleet should cost upkeep: {before} -> {after}"
+        );
+    }
+
+    #[test]
+    fn buying_beyond_the_balance_is_rejected() {
+        let mut sim = campaign();
+        let mut last = Vec::new();
+        for _ in 0..20 {
+            last = sim.apply(Command::BuyAircraft {
+                type_id: "wb-380".into(),
+            });
+        }
+        assert!(matches!(
+            last.as_slice(),
+            [Event::CommandRejected {
+                reason: Rejection::InsufficientFunds { .. }
+            }]
+        ));
+        assert!(
+            sim.snapshot().cash >= 0.0,
+            "cash must never go negative on a purchase"
+        );
+    }
+
+    #[test]
+    fn ticking_across_midnight_advances_exactly_one_day() {
+        let mut sim = campaign();
+        sim.apply(Command::Tick {
+            minutes: MINUTES_PER_DAY + 60,
+        });
+        let snap = sim.snapshot();
+        assert_eq!(snap.day, 1);
+        assert_eq!(snap.minute_of_day, 60);
+    }
+
+    #[test]
+    fn many_small_ticks_match_one_large_tick() {
+        let build = || {
+            let mut sim = campaign();
+            sim.apply(Command::OpenRoute {
+                origin: "EDDF".into(),
+                destination: "EDDH".into(),
+                price: 95.0,
+                daily_frequency: 3,
+            });
+            let (aircraft, route) = ids(&sim);
+            sim.apply(Command::AssignAircraft {
+                aircraft_id: aircraft,
+                route_id: route,
+            });
+            sim
+        };
+
+        let mut coarse = build();
+        coarse.apply(Command::Tick {
+            minutes: MINUTES_PER_DAY,
+        });
+
+        let mut fine = build();
+        for _ in 0..(MINUTES_PER_DAY / 15) {
+            fine.apply(Command::Tick { minutes: 15 });
+        }
+
+        assert_eq!(coarse.snapshot().cash, fine.snapshot().cash);
+        assert_eq!(
+            coarse.world().history.last().unwrap().passengers,
+            fine.world().history.last().unwrap().passengers
+        );
+    }
+
+    #[test]
+    fn closing_a_route_releases_its_aircraft() {
+        let mut sim = campaign();
+        sim.apply(Command::OpenRoute {
+            origin: "EDDF".into(),
+            destination: "EDDH".into(),
+            price: 95.0,
+            daily_frequency: 2,
+        });
+        let (aircraft, route) = ids(&sim);
+        sim.apply(Command::AssignAircraft {
+            aircraft_id: aircraft.clone(),
+            route_id: route.clone(),
+        });
+        sim.apply(Command::CloseRoute { route_id: route });
+
+        let snap = sim.snapshot();
+        assert!(snap.routes.is_empty());
+        assert!(
+            snap.aircraft.iter().all(|a| a.route_id.is_none()),
+            "aircraft still points at a dead route"
+        );
+    }
+
+    #[test]
+    fn a_route_beyond_range_grounds_the_aircraft() {
+        let mut sim = campaign();
+        sim.apply(Command::OpenRoute {
+            origin: "EDDF".into(),
+            destination: "RJTT".into(), // Tokyo: far beyond a narrow-body
+            price: 900.0,
+            daily_frequency: 1,
+        });
+        let (aircraft, route) = ids(&sim);
+        sim.apply(Command::AssignAircraft {
+            aircraft_id: aircraft,
+            route_id: route,
+        });
+        let events = sim.apply(Command::SkipDay);
+        assert!(
+            events
+                .iter()
+                .any(|e| matches!(e, Event::AircraftGrounded { .. })),
+            "expected a grounding, got {events:?}"
+        );
+    }
+
+    #[test]
+    fn passengers_never_exceed_the_seats_offered() {
+        let mut sim = campaign();
+        sim.apply(Command::OpenRoute {
+            origin: "EDDF".into(),
+            destination: "EGLL".into(),
+            price: 40.0, // absurdly cheap: maximum demand pressure
+            daily_frequency: 6,
+        });
+        let (aircraft, route) = ids(&sim);
+        sim.apply(Command::AssignAircraft {
+            aircraft_id: aircraft,
+            route_id: route,
+        });
+        for _ in 0..5 {
+            sim.apply(Command::SkipDay);
+        }
+        for day in &sim.world().history {
+            assert!(
+                day.passengers <= day.seats_offered,
+                "{} passengers in {} seats",
+                day.passengers,
+                day.seats_offered
+            );
+        }
+    }
+}

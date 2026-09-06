@@ -1,0 +1,25 @@
+{
+  "name": "airline-app",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "svelte-check --tsconfig ./tsconfig.json && vite build",
+    "preview": "vite preview",
+    "check": "svelte-check --tsconfig ./tsconfig.json",
+    "sim:bindings": "node ../tools/build-bindings.mjs",
+    "sim:wasm": "wasm-pack build ../crates/sim-wasm --target web --out-dir ../../app/src/lib/bridge/wasm --out-name sim",
+    "sim": "pnpm sim:bindings && pnpm sim:wasm"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "^5.0.3",
+    "@tsconfig/svelte": "^5.0.4",
+    "svelte": "^5.19.0",
+    "svelte-check": "^4.1.4",
+    "typescript": "^5.7.3",
+    "vite": "^6.0.11",
+    "vite-plugin-wasm": "^3.4.1",
+    "vite-plugin-top-level-await": "^1.5.0"
+  }
+}

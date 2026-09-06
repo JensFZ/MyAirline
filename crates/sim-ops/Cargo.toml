@@ -1,0 +1,10 @@
+[package]
+name = "sim-ops"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+sim-content = { workspace = true }
+serde = { workspace = true }

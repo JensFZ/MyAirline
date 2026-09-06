@@ -1,0 +1,75 @@
+//! Everything the player can do. The UI never mutates the world directly — it
+//! sends one of these and reads the resulting events and snapshot back.
+
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Command {
+    /// Advance the simulation. The UI decides how often to call this; the core
+    /// has no clock of its own.
+    #[serde(rename_all = "camelCase")]
+    Tick { minutes: u32 },
+    /// Run to the next midnight in one go — the "skip the day" button.
+    SkipDay,
+
+    #[serde(rename_all = "camelCase")]
+    OpenRoute {
+        origin: String,
+        destination: String,
+        /// Economy fare in whole currency units.
+        price: f64,
+        daily_frequency: u32,
+    },
+    #[serde(rename_all = "camelCase")]
+    CloseRoute { route_id: String },
+    #[serde(rename_all = "camelCase")]
+    SetRoutePrice { route_id: String, price: f64 },
+    #[serde(rename_all = "camelCase")]
+    SetRouteFrequency {
+        route_id: String,
+        daily_frequency: u32,
+    },
+
+    #[serde(rename_all = "camelCase")]
+    BuyAircraft { type_id: String },
+    #[serde(rename_all = "camelCase")]
+    SellAircraft { aircraft_id: String },
+    #[serde(rename_all = "camelCase")]
+    AssignAircraft {
+        aircraft_id: String,
+        route_id: String,
+    },
+    #[serde(rename_all = "camelCase")]
+    UnassignAircraft { aircraft_id: String },
+    #[serde(rename_all = "camelCase")]
+    SendToMaintenance { aircraft_id: String },
+}
+
+/// Why a command could not be carried out. Surfaced to the player as a toast,
+/// never as a silent no-op.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, thiserror::Error)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Rejection {
+    #[error("unknown entity: {id}")]
+    #[serde(rename_all = "camelCase")]
+    UnknownEntity { id: String },
+    #[error("unknown airport: {code}")]
+    #[serde(rename_all = "camelCase")]
+    UnknownAirport { code: String },
+    #[error("unknown aircraft type: {type_id}")]
+    #[serde(rename_all = "camelCase")]
+    UnknownAircraftType { type_id: String },
+    #[error("not enough cash: need {needed}, have {available}")]
+    #[serde(rename_all = "camelCase")]
+    InsufficientFunds { needed: f64, available: f64 },
+    #[error("aircraft is busy and cannot be reassigned right now")]
+    AircraftBusy,
+    #[error("origin and destination must differ")]
+    DegenerateRoute,
+    #[error("value out of range: {what}")]
+    #[serde(rename_all = "camelCase")]
+    OutOfRange { what: String },
+}

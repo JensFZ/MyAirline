@@ -1,0 +1,99 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  sim:
+    name: Simulation core
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Format
+        run: cargo fmt --all --check
+      - name: Lint
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Test
+        run: cargo test --workspace
+
+      # The balance and performance guard from the architecture plan: ten
+      # simulated years must finish without a runaway economy and stay well
+      # inside the per-day time budget. It fails the build on its own.
+      - name: Ten-year balance run
+        run: cargo run --release -p sim-testbench -- 10
+
+  bindings:
+    name: Bridge types are current
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Regenerate bindings
+        run: node tools/build-bindings.mjs
+      # A drifted binding means the frontend is type-checking against a core
+      # that no longer exists. Catch it here rather than at runtime.
+      - name: Fail if bindings changed
+        run: git diff --exit-code app/src/lib/bridge/generated
+
+  app:
+    name: Frontend
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - uses: jetli/wasm-pack-action@v0.4.0
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: app/pnpm-lock.yaml
+
+      - name: Install
+        run: pnpm --dir app install --frozen-lockfile
+      - name: Build simulation for the web
+        run: pnpm --dir app sim:wasm
+      - name: Type check and build
+        run: pnpm --dir app build
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-build
+          path: app/dist
+
+  desktop:
+    name: Desktop shell (${{ matrix.os }})
+    # Not gating the merge yet: the Tauri shell lands with the vertical slice,
+    # and a red build for a shell that does not exist teaches nothing.
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build workspace
+        run: cargo build --workspace --release

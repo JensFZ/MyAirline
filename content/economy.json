@@ -1,0 +1,20 @@
+{
+  "fuel_price_per_litre": 0.82,
+  "crew_cost_per_block_hour": 640.0,
+  "elasticity": {
+    "business": -0.9,
+    "leisure": -2.1,
+    "visiting": -1.6,
+    "tourism": -2.4
+  },
+  "segment_share": {
+    "business": 0.22,
+    "leisure": 0.34,
+    "visiting": 0.26,
+    "tourism": 0.18
+  },
+  "weekday_profile": [1.12, 0.96, 0.94, 1.02, 1.18, 0.82, 0.96],
+  "month_profile": [0.82, 0.80, 0.92, 1.00, 1.06, 1.14, 1.24, 1.22, 1.06, 1.00, 0.86, 0.88],
+  "reference_fare_per_1000km": 118.0,
+  "daily_maintenance_rate": 0.000045
+}

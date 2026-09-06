@@ -1,0 +1,25 @@
+[package]
+name = "sim-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+sim-content = { workspace = true }
+sim-econ = { workspace = true }
+sim-ops = { workspace = true }
+sim-ai = { workspace = true }
+serde = { workspace = true }
+postcard = { workspace = true }
+rand = { workspace = true }
+rand_pcg = { workspace = true }
+slotmap = { workspace = true }
+thiserror = { workspace = true }
+ts-rs = { workspace = true, optional = true }
+
+[features]
+default = []
+# Enables the TypeScript type export used by `cargo test --features ts` in the
+# bridge codegen step. Off by default so game builds carry no ts-rs code.
+ts = ["dep:ts-rs"]

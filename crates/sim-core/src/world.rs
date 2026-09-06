@@ -1,0 +1,153 @@
+//! The mutable game world. Everything the simulation may change lives here and
+//! nowhere else; immutable game content (airports, aircraft types, demand
+//! parameters) is loaded separately and only referenced from here.
+
+use crate::ids::{AircraftId, AirportId, RouteId};
+use crate::money::Money;
+use crate::rng::Rngs;
+use crate::time::{Date, SimTime};
+use serde::{Deserialize, Serialize};
+use slotmap::SlotMap;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Airline {
+    pub name: String,
+    pub cash: Money,
+    /// 0..=100. Drives the demand model's preference term.
+    pub reputation: f32,
+    pub home_base: AirportId,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum AircraftStatus {
+    /// On the ground at `location`, available for assignment.
+    Idle,
+    /// Flying leg of its assigned route; `minutes_remaining` counts down.
+    InFlight { minutes_remaining: u32 },
+    /// Turnaround between legs.
+    Turnaround { minutes_remaining: u32 },
+    /// Out of service until the maintenance work is done.
+    Maintenance { minutes_remaining: u32 },
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Aircraft {
+    /// Registration shown in the UI, e.g. "D-ABCD".
+    pub registration: String,
+    /// Key into the aircraft type table in content.
+    pub type_id: String,
+    pub seats: u32,
+    /// Block speed in km/h, used for leg duration.
+    pub cruise_kmh: f32,
+    /// Litres of fuel per kilometre at typical load.
+    pub fuel_per_km: f32,
+    /// 0..=100. Falls with use, restored by maintenance.
+    pub condition: f32,
+    pub location: AirportId,
+    pub status: AircraftStatus,
+    pub route: Option<RouteId>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Route {
+    pub origin: AirportId,
+    pub destination: AirportId,
+    pub distance_km: f32,
+    /// Ticket price for the economy cabin; other cabins are multiples of it.
+    pub price: Money,
+    /// Round trips per day the player wants flown on this route.
+    pub daily_frequency: u32,
+    pub active: bool,
+
+    // --- per-day working state, reset at midnight ---
+    /// Legs already flown today.
+    pub flights_today: u32,
+    /// Legs still to fly today, fixed at midnight from frequency and fleet.
+    pub departures_planned_today: u32,
+    /// Passengers the demand model gave this route today, drawn down by each
+    /// departure. Held here rather than recomputed per flight so a route's
+    /// daily traffic cannot be inflated by flying more legs than planned.
+    pub pax_pool: u32,
+    /// Passengers already flown today, so a mid-day replan can subtract them
+    /// instead of handing the route a fresh full-day allowance.
+    pub pax_carried_today: u32,
+}
+
+/// Rolled up at the end of every simulated day and handed to the UI as the
+/// day report.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct DayLedger {
+    pub revenue: Money,
+    pub fuel_cost: Money,
+    pub crew_cost: Money,
+    pub airport_fees: Money,
+    pub maintenance_cost: Money,
+    pub flights_completed: u32,
+    pub passengers: u32,
+    pub seats_offered: u32,
+}
+
+impl DayLedger {
+    pub fn expenses(&self) -> Money {
+        self.fuel_cost + self.crew_cost + self.airport_fees + self.maintenance_cost
+    }
+
+    pub fn profit(&self) -> Money {
+        self.revenue - self.expenses()
+    }
+
+    pub fn load_factor(&self) -> f32 {
+        if self.seats_offered == 0 {
+            0.0
+        } else {
+            self.passengers as f32 / self.seats_offered as f32
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct World {
+    pub time: SimTime,
+    pub start_date: Date,
+    pub airline: Airline,
+    pub aircraft: SlotMap<AircraftId, Aircraft>,
+    pub routes: SlotMap<RouteId, Route>,
+    pub rngs: Rngs,
+    /// Accumulates during the current day, reset at midnight.
+    pub today: DayLedger,
+    /// Kept for the UI's trend charts; trimmed to the last two years.
+    pub history: Vec<DayLedger>,
+}
+
+impl World {
+    pub fn new(airline_name: String, home_base: AirportId, start_date: Date, seed: u64) -> Self {
+        Self {
+            time: SimTime(0),
+            start_date,
+            airline: Airline {
+                name: airline_name,
+                cash: Money::from_units(120_000_000),
+                reputation: 50.0,
+                home_base,
+            },
+            aircraft: SlotMap::with_key(),
+            routes: SlotMap::with_key(),
+            rngs: Rngs::new(seed),
+            today: DayLedger::default(),
+            history: Vec::new(),
+        }
+    }
+
+    pub fn date(&self) -> Date {
+        self.start_date.plus_days(self.time.day())
+    }
+
+    pub fn aircraft_on_route(
+        &self,
+        route: RouteId,
+    ) -> impl Iterator<Item = (AircraftId, &Aircraft)> {
+        self.aircraft
+            .iter()
+            .filter(move |(_, ac)| ac.route == Some(route))
+    }
+}

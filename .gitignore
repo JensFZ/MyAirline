@@ -1,0 +1,9 @@
+/target
+**/node_modules
+/app/dist
+/app/.svelte-kit
+/src-tauri/target
+# Build outputs of the sim bridge. Regenerate with `pnpm --dir app sim`.
+/app/src/lib/bridge/wasm
+*.log
+.DS_Store

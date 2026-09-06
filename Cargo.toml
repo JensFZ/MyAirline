@@ -1,0 +1,45 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/sim-core",
+    "crates/sim-econ",
+    "crates/sim-ops",
+    "crates/sim-ai",
+    "crates/sim-content",
+    "crates/sim-wasm",
+    "crates/sim-testbench",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.80"
+license = "UNLICENSED"
+
+[workspace.dependencies]
+sim-core = { path = "crates/sim-core" }
+sim-econ = { path = "crates/sim-econ" }
+sim-ops = { path = "crates/sim-ops" }
+sim-ai = { path = "crates/sim-ai" }
+sim-content = { path = "crates/sim-content" }
+
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+postcard = { version = "1", features = ["alloc"] }
+# No default features: `std` would pull in getrandom, which cannot build for
+# wasm32-unknown-unknown without a JS shim. The simulation never wants OS
+# entropy anyway - every generator is seeded explicitly.
+rand = { version = "0.8", default-features = false }
+rand_pcg = "0.3"
+slotmap = { version = "1", features = ["serde"] }
+thiserror = "1"
+ts-rs = "9"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+
+# Fast enough sim in dev builds; without this a simulated year is unusably slow.
+[profile.dev.package."*"]
+opt-level = 2

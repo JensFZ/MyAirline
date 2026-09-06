@@ -1,0 +1,279 @@
+//! The demand and cost model.
+//!
+//! Demand is built in two steps, the way real traffic forecasting does it:
+//! first how many people want to travel between two cities at all, then how
+//! those travellers split across the offers available. The split uses a
+//! multinomial logit — the standard choice model in transport planning. It has
+//! one knob per travel segment (price elasticity), never produces shares
+//! outside 0..1, and degrades sensibly when a competitor appears.
+
+use sim_content::{Airport, EconomyParams};
+
+/// Travel segments, in the order their shares are read from content.
+pub const SEGMENTS: [&str; 4] = ["business", "leisure", "visiting", "tourism"];
+
+/// One airline's offer on a city pair, as the choice model sees it.
+#[derive(Debug, Clone, Copy)]
+pub struct Offer {
+    /// Economy fare in currency units.
+    pub price: f64,
+    /// Seats offered per day.
+    pub seats: u32,
+    /// 0..=100.
+    pub reputation: f32,
+    /// Daily departures. Frequency is worth real utility, which is why three
+    /// narrow-bodies beat one wide-body offering the same seats.
+    pub frequency: u32,
+}
+
+/// Untapped daily travel demand between two cities, before anyone's offer is
+/// taken into account.
+pub fn base_daily_demand(
+    origin: &Airport,
+    destination: &Airport,
+    distance_km: f32,
+    params: &EconomyParams,
+    weekday: u32,
+    month: u32,
+) -> f64 {
+    // Gravity model: traffic grows with the size of both catchments and falls
+    // off with distance — steeply at first, where people drive or take the
+    // train instead, then more gently.
+    let mass = (origin.catchment as f64 * destination.catchment as f64).sqrt();
+    let d = distance_km.max(50.0) as f64;
+    let distance_term = if d < 400.0 {
+        0.35 * (d / 400.0)
+    } else {
+        (400.0 / d).powf(0.42)
+    };
+
+    let weekday_factor = params.weekday_profile[(weekday as usize).min(6)];
+    let month_factor = params.month_profile[(month.clamp(1, 12) as usize) - 1];
+
+    // Calibration constant: two ~50 M catchments 800 km apart land near 1500
+    // travellers a day, which matches a busy European trunk route.
+    const SCALE: f64 = 34.0;
+    mass * distance_term * weekday_factor * month_factor * SCALE
+}
+
+/// Splits `demand` across `offers` plus an outside option (not flying, or
+/// flying with someone not modelled). Returns passengers per offer, capped by
+/// the seats each offer actually has.
+pub fn allocate_passengers(
+    demand: f64,
+    offers: &[Offer],
+    distance_km: f32,
+    params: &EconomyParams,
+) -> Vec<u32> {
+    if offers.is_empty() || demand <= 0.0 {
+        return vec![0; offers.len()];
+    }
+
+    let reference_fare = params.reference_fare_per_1000km * (distance_km as f64 / 1000.0).max(0.15);
+    let mut captured = vec![0.0f64; offers.len()];
+
+    for segment in SEGMENTS {
+        let share = params.segment_share.get(segment).copied().unwrap_or(0.0);
+        if share <= 0.0 {
+            continue;
+        }
+        let elasticity = params.elasticity.get(segment).copied().unwrap_or(-1.5);
+        let segment_demand = demand * share;
+
+        // The outside option sits at utility 0, so an offer at the reference
+        // fare with average reputation captures a little over half a segment.
+        let utilities: Vec<f64> = offers
+            .iter()
+            .map(|offer| {
+                let price_term = elasticity * (offer.price.max(1.0) / reference_fare).ln();
+                let reputation_term = (offer.reputation as f64 - 50.0) / 55.0;
+                // Diminishing returns: 1 to 2 daily matters far more than 6 to 7.
+                let frequency_term = 0.30 * (offer.frequency.max(1) as f64).ln();
+                let business_bonus = if segment == "business" { 0.25 } else { 0.0 };
+                price_term + reputation_term + frequency_term + business_bonus + 0.55
+            })
+            .collect();
+
+        let exp_sum: f64 = utilities.iter().map(|u| u.exp()).sum::<f64>() + 1.0;
+        for (idx, utility) in utilities.iter().enumerate() {
+            captured[idx] += segment_demand * utility.exp() / exp_sum;
+        }
+    }
+
+    offers
+        .iter()
+        .zip(captured)
+        .map(|(offer, pax)| (pax.round().max(0.0) as u32).min(offer.seats))
+        .collect()
+}
+
+/// Fuel burn cost for one leg.
+pub fn fuel_cost(distance_km: f32, fuel_per_km: f32, price_per_litre: f64) -> f64 {
+    distance_km as f64 * fuel_per_km as f64 * price_per_litre
+}
+
+/// Crew cost for one leg, scaled by how long the aircraft is in the air.
+pub fn crew_cost(distance_km: f32, cruise_kmh: f32, cost_per_block_hour: f64) -> f64 {
+    // The constant covers taxi and turn time, which is paid but not flown.
+    let block_hours = (distance_km as f64 / cruise_kmh.max(1.0) as f64) + 0.4;
+    block_hours * cost_per_block_hour
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sim_content::Content;
+
+    fn params() -> EconomyParams {
+        Content::embedded().unwrap().economy
+    }
+
+    fn offer(price: f64) -> Offer {
+        Offer {
+            price,
+            seats: 100_000,
+            reputation: 50.0,
+            frequency: 2,
+        }
+    }
+
+    fn airport(catchment: f32, lat: f32, lon: f32) -> Airport {
+        Airport {
+            code: "TEST".into(),
+            name: "Test".into(),
+            city: "Test".into(),
+            country: "XX".into(),
+            lat,
+            lon,
+            catchment,
+            fee_per_departure: 3000.0,
+            runway_m: 3500,
+        }
+    }
+
+    #[test]
+    fn cheaper_offers_capture_more() {
+        let p = params();
+        let pax = allocate_passengers(10_000.0, &[offer(80.0), offer(200.0)], 800.0, &p);
+        assert!(
+            pax[0] > pax[1],
+            "cheap {} should beat expensive {}",
+            pax[0],
+            pax[1]
+        );
+    }
+
+    #[test]
+    fn shares_never_exceed_demand() {
+        let p = params();
+        let offers: Vec<Offer> = (0..8).map(|_| offer(40.0)).collect();
+        let total: u32 = allocate_passengers(5_000.0, &offers, 800.0, &p)
+            .iter()
+            .sum();
+        assert!(total <= 5_000, "captured {total} of 5000");
+    }
+
+    #[test]
+    fn seats_cap_the_result() {
+        let p = params();
+        let tiny = Offer {
+            seats: 50,
+            ..offer(60.0)
+        };
+        assert_eq!(allocate_passengers(10_000.0, &[tiny], 800.0, &p)[0], 50);
+    }
+
+    #[test]
+    fn a_competitor_takes_share_away() {
+        let p = params();
+        let alone = allocate_passengers(10_000.0, &[offer(120.0)], 800.0, &p)[0];
+        let contested = allocate_passengers(10_000.0, &[offer(120.0), offer(120.0)], 800.0, &p)[0];
+        assert!(contested < alone, "{contested} should be below {alone}");
+    }
+
+    #[test]
+    fn a_trunk_route_carries_a_realistic_number_of_people() {
+        // Two 50 M-passenger catchments 800 km apart is roughly Frankfurt to
+        // Vienna. If this band drifts, every downstream balance number does.
+        let demand = base_daily_demand(
+            &airport(50.0, 50.0, 8.0),
+            &airport(50.0, 48.0, 16.0),
+            800.0,
+            &params(),
+            0,
+            5,
+        );
+        assert!(
+            (900.0..2_500.0).contains(&demand),
+            "{demand} travellers a day"
+        );
+    }
+
+    #[test]
+    fn the_reference_fare_captures_most_of_the_market() {
+        let p = params();
+        let distance = 800.0;
+        let fare = p.reference_fare_per_1000km * (distance as f64 / 1000.0);
+        let demand = 1_000.0;
+        let pax = allocate_passengers(
+            demand,
+            &[Offer {
+                price: fare,
+                seats: u32::MAX,
+                reputation: 50.0,
+                frequency: 2,
+            }],
+            distance,
+            &p,
+        )[0];
+        let share = pax as f64 / demand;
+        // A sole operator at the reference fare should be comfortably ahead of
+        // "not flying", but never take the whole market.
+        assert!(
+            (0.55..=0.85).contains(&share),
+            "captured {share} of the market"
+        );
+    }
+
+    #[test]
+    fn frequency_beats_a_single_big_flight() {
+        let p = params();
+        let one_big = Offer {
+            price: 120.0,
+            seats: 300,
+            reputation: 50.0,
+            frequency: 1,
+        };
+        let three_small = Offer {
+            price: 120.0,
+            seats: 300,
+            reputation: 50.0,
+            frequency: 3,
+        };
+        let a = allocate_passengers(500.0, &[one_big], 800.0, &p)[0];
+        let b = allocate_passengers(500.0, &[three_small], 800.0, &p)[0];
+        assert!(b > a, "three daily ({b}) should beat one daily ({a})");
+    }
+
+    #[test]
+    fn demand_falls_with_distance() {
+        let p = params();
+        let near = base_daily_demand(
+            &airport(50.0, 50.0, 8.0),
+            &airport(50.0, 48.0, 16.0),
+            600.0,
+            &p,
+            0,
+            5,
+        );
+        let far = base_daily_demand(
+            &airport(50.0, 50.0, 8.0),
+            &airport(50.0, 48.0, 16.0),
+            6000.0,
+            &p,
+            0,
+            5,
+        );
+        assert!(near > far, "{near} should exceed {far}");
+    }
+}
