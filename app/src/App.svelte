@@ -35,6 +35,7 @@
     { keys: '1–5', action: 'Geschwindigkeit' },
     { keys: 'N', action: 'Tag überspringen' },
     { keys: 'Esc', action: 'Auswahl aufheben' },
+    { keys: 'Simulation', action: game.backend === 'tauri' ? 'nativ (Shell)' : 'WebAssembly (Worker)' },
   ];
 
   const snap = $derived(game.snapshot);

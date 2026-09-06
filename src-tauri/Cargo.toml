@@ -1,0 +1,29 @@
+[package]
+name = "airline-shell"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Desktop and mobile shell for the Airline management game"
+
+# The mobile entry point needs the app as a library; `main.rs` is only the
+# desktop launcher on top of it.
+[lib]
+name = "airline_shell_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+sim-ffi = { workspace = true }
+# The shell is the one place that actually opens a window, so it turns the
+# webview features back on.
+tauri = { workspace = true, features = ["wry", "compression", "common-controls-v6", "dynamic-acl", "x11", "dbus"] }
+
+[features]
+# `tauri dev` builds with --no-default-features, which turns this off and makes
+# the shell load from the dev server. A release build keeps it on and serves the
+# frontend from the embedded assets instead.
+default = ["custom-protocol"]
+custom-protocol = ["tauri/custom-protocol"]

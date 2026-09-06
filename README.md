@@ -18,6 +18,12 @@ Core:   Rust — headless, deterministic, no engine, no I/O
 Content: JSON — airports, aircraft types, economy parameters
 ```
 
+The simulation runs natively in the shell on desktop and mobile, and as
+WebAssembly in a worker in the browser. Which one is active is decided once, in
+`app/src/lib/bridge/transport.ts`, and shown in the status bar — a silent
+fallback from IPC to wasm looks identical from the outside and would otherwise
+surface months later as an unexplained slowdown.
+
 Two rules hold this together, and everything else follows from them:
 
 **The core owns all state and never sees a clock.** It advances only when told
@@ -39,7 +45,9 @@ reproducible bug reports possible. `cargo test -p sim-core` enforces it.
 | `sim-ops` | Flight operations rules — range, runways, block times, maintenance. Pure functions. |
 | `sim-ai` | Competitor airlines. Personality model in place; decision logic pending. |
 | `sim-content` | Loads and validates the content pack. |
-| `sim-wasm` | WebAssembly facade. Conversion only, no logic. |
+| `sim-wasm` | WebAssembly facade for the browser. Conversion only, no logic. |
+| `sim-ffi` | Tauri command facade for desktop and mobile. Same operations, native transport. Its `tests/ipc.rs` drives them through a headless Tauri app. |
+| `airline-shell` (`src-tauri/`) | The window. Six lines of wiring on top of `sim-ffi`. |
 | `sim-testbench` | Headless runner: simulates years, guards balance and the per-day time budget. |
 
 ### The demand model
@@ -58,21 +66,39 @@ segments has its own price elasticity; the numbers live in
 rustup target add wasm32-unknown-unknown
 cargo install wasm-pack
 
-# 2. Build the simulation for the browser (types + wasm)
-cd app && pnpm install && pnpm sim
+# 2. Dependencies: the Tauri CLI at the root, the frontend under app/
+pnpm install
+pnpm --dir app install
 
-# 3. Dev server
-pnpm dev
+# 3. Build the simulation for the browser (types + wasm)
+pnpm --dir app sim
+
+# 4a. In a browser
+pnpm --dir app dev
+
+# 4b. As a desktop app
+pnpm shell:dev
 ```
+
+The desktop shell does not need the wasm build — it runs the simulation
+natively — but the browser one does.
 
 ### Useful commands
 
 ```bash
-cargo test --workspace                   # every rule, plus the determinism guard
-cargo run --release -p sim-testbench -- 10   # ten simulated years, with metrics
-pnpm --dir app check                     # type-check the frontend
-pnpm --dir app sim                       # regenerate bridge types and wasm
+cargo test --workspace --exclude airline-shell   # every rule, plus determinism and IPC
+cargo run --release -p sim-testbench -- 10       # ten simulated years, with metrics
+pnpm --dir app check                             # type-check the frontend
+pnpm --dir app sim                               # regenerate bridge types and wasm
+pnpm shell:dev                                   # run the desktop app
+pnpm shell:build                                 # package the desktop app
+pnpm android:init && pnpm android:dev            # Android (needs the SDK and NDK)
+pnpm ios:init && pnpm ios:dev                    # iOS (needs macOS and Xcode)
 ```
+
+`airline-shell` is excluded from the test run on purpose: a release build of it
+embeds the frontend, so building it needs `app/dist`. It holds no logic — the
+commands it wires up are covered by `sim-ffi`'s IPC tests.
 
 Run `pnpm sim` after **any** change to a `Command`, `Event`, `Snapshot` or
 `Catalog` type in the core. The generated types under
@@ -97,11 +123,16 @@ that hard-codes a height is a bug.
 
 ## Where this is
 
-Milestone M0–M1 of the plan: the skeleton and the design system, with enough of
-a vertical slice to prove the architecture end to end. A campaign can be
-started, routes opened, aircraft bought and assigned, and days simulated in real
-time or skipped — on desktop and on a phone-sized viewport, from the same code.
+Milestone M0–M1 of the plan: the skeleton, the design system and the shell, with
+enough of a vertical slice to prove the architecture end to end. A campaign can
+be started, routes opened, aircraft bought and assigned, and days simulated in
+real time or skipped — in a browser, in a desktop window, and at a phone-sized
+viewport, from one codebase.
 
-Not yet built: the Tauri shell, the live map view, competitors, staff,
-infrastructure, marketing, suppliers, and the deeper financial model. The plan
-that covers them is in `docs/`.
+The Android and iOS projects are generated on demand (`pnpm android:init`,
+`pnpm ios:init`) and are not committed; they need the Android SDK/NDK and Xcode
+respectively, so neither has been run on a device yet.
+
+Not yet built: the live map view, competitors, staff, infrastructure, marketing,
+suppliers, and the deeper financial model. The plan that covers them is in
+`docs/plan.md`.

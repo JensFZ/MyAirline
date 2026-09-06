@@ -1,0 +1,17 @@
+[package]
+name = "sim-ffi"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+sim-core = { workspace = true }
+serde = { workspace = true }
+tauri = { workspace = true }
+
+[dev-dependencies]
+# `test` gives us a headless Tauri app, so the IPC contract can be exercised
+# without opening a window.
+tauri = { workspace = true, features = ["test"] }
+serde_json = { workspace = true }

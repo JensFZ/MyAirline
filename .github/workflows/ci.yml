@@ -21,10 +21,14 @@ jobs:
 
       - name: Format
         run: cargo fmt --all --check
+      # The shell is excluded here, not skipped: a release build of it embeds
+      # the frontend, so building it needs `app/dist`. It carries no logic of
+      # its own - `sim-ffi`'s IPC tests cover the commands it wires up - and the
+      # desktop job below builds it for real.
       - name: Lint
-        run: cargo clippy --workspace --all-targets -- -D warnings
+        run: cargo clippy --workspace --exclude airline-shell --all-targets -- -D warnings
       - name: Test
-        run: cargo test --workspace
+        run: cargo test --workspace --exclude airline-shell
 
       # The balance and performance guard from the architecture plan: ten
       # simulated years must finish without a runaway economy and stay well
@@ -83,9 +87,6 @@ jobs:
 
   desktop:
     name: Desktop shell (${{ matrix.os }})
-    # Not gating the merge yet: the Tauri shell lands with the vertical slice,
-    # and a red build for a shell that does not exist teaches nothing.
-    continue-on-error: true
     strategy:
       fail-fast: false
       matrix:
@@ -95,5 +96,48 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - name: Build workspace
-        run: cargo build --workspace --release
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # Tauri renders through the system webview; on Linux that is WebKitGTK,
+      # which is not present on the runner image.
+      - name: Linux webview dependencies
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libxdo-dev
+
+      - name: Install
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm --dir app install --frozen-lockfile
+
+      # The shell embeds the built frontend, so the frontend must build first.
+      - name: Build frontend
+        run: pnpm --dir app build
+
+      - name: Build shell
+        run: pnpm tauri build --no-bundle
+
+  android:
+    name: Android shell
+    # The Android project is generated on demand (`pnpm android:init`) and is
+    # not committed, so this job proves the Rust side cross-compiles rather
+    # than producing an APK.
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - uses: Swatinem/rust-cache@v2
+      - uses: nttld/setup-ndk@v1
+        with:
+          ndk-version: r27
+      - name: Cross-compile the simulation for Android
+        run: cargo build --target aarch64-linux-android -p sim-core -p sim-ffi

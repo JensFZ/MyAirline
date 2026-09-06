@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "The game window talks to the simulation and nothing else. No filesystem, shell or network permissions are granted - saves travel through the sim commands, not through a file API.",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}

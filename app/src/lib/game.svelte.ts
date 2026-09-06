@@ -47,6 +47,12 @@ export class Game {
   paused = $state(true);
   speed = $state<Speed>(1);
 
+  /** Which transport the simulation is running on. Surfaced in the status bar
+   *  because a silent fallback from native IPC to the wasm worker looks
+   *  identical from the outside, and would only show up as a performance
+   *  mystery months later. */
+  readonly backend = this.#client.backend;
+
   readonly clock = $derived.by(() => {
     const snap = this.snapshot;
     if (!snap) return '--:--';
