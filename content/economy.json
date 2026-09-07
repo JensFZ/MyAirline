@@ -43,5 +43,6 @@
   "loan_base_rate": 0.055,
   "loan_risk_premium": 0.09,
   "loan_term_days": 4380,
-  "loan_to_value": 0.7
+  "loan_to_value": 0.7,
+  "market_elasticity": -0.55
 }

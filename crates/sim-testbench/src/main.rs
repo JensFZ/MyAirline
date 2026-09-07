@@ -149,6 +149,94 @@ fn print_player_pair_ranks(sim: &sim_core::Sim) {
     }
 }
 
+/// Runs the same airline at a range of fares and reports what each one does.
+///
+/// Balancing is guesswork without this. The question is never "is the economy
+/// right" but "how does the airline respond to price", and the answer is a
+/// curve: load factor should fall as fares rise, and there should be a fare
+/// that is clearly too high and one that is clearly too low.
+fn price_sweep(years: u32, seed: u64) {
+    use sim_content::Content;
+    println!();
+    println!("price sweep: EDDF-EDDH, one aircraft, {years} year(s) each");
+    println!(
+        "{:>7}  {:>7}  {:>9}  {:>7}  {:>12}  {:>12}  {:>7}",
+        "x ref", "fare", "pax/yr", "load", "revenue/yr", "op result/yr", "margin"
+    );
+
+    let content = Content::embedded().expect("content");
+    let reference = sim_econ::reference_fare(412.0, &content.economy);
+
+    for multiple in [0.6, 0.8, 1.0, 1.2, 1.5, 2.0] {
+        let fare = reference * multiple;
+        let mut sim = new_campaign(
+            "Sweep Air",
+            "EDDF",
+            Date {
+                year: 2000,
+                month: 1,
+                day: 1,
+            },
+            seed,
+            Content::embedded().expect("content"),
+        )
+        .expect("campaign starts");
+
+        sim.apply(Command::OpenRoute {
+            origin: "EDDF".into(),
+            destination: "EDDH".into(),
+            price: fare,
+            daily_frequency: 4,
+        });
+        let snapshot = sim.snapshot();
+        sim.apply(Command::AssignAircraft {
+            aircraft_id: snapshot.aircraft[0].id.clone(),
+            route_id: snapshot.routes[0].id.clone(),
+        });
+
+        for _ in 0..(years * 365) {
+            sim.apply(Command::SkipDay);
+            // Maintenance only. The general upkeep helper also puts idle
+            // aircraft to work, which would pile the whole fleet onto this one
+            // pair and measure over-capacity rather than price response.
+            let snapshot = sim.snapshot();
+            for aircraft in &snapshot.aircraft {
+                if aircraft.status == "idle"
+                    && aircraft.route_id.is_some()
+                    && aircraft.condition < 55.0
+                {
+                    sim.apply(Command::SendToMaintenance {
+                        aircraft_id: aircraft.id.clone(),
+                    });
+                }
+            }
+        }
+
+        let history = &sim.world().history;
+        let pax: u32 = history.iter().map(|d| d.passengers).sum();
+        let seats: u32 = history.iter().map(|d| d.seats_offered).sum();
+        let revenue: f64 = history.iter().map(|d| d.revenue.units()).sum();
+        let result: f64 = history.iter().map(|d| d.profit().units()).sum();
+        let load = if seats == 0 {
+            0.0
+        } else {
+            pax as f64 / seats as f64
+        };
+        println!(
+            "{multiple:>7.1}  {fare:>7.0}  {:>9}  {:>6.1}%  {:>12.0}  {:>12.0}  {:>6.1}%",
+            pax / years.max(1),
+            load * 100.0,
+            revenue / years.max(1) as f64,
+            result / years.max(1) as f64,
+            if revenue > 0.0 {
+                result / revenue * 100.0
+            } else {
+                0.0
+            }
+        );
+    }
+}
+
 fn main() {
     let mut args = std::env::args().skip(1);
     let years: u32 = args.next().and_then(|a| a.parse().ok()).unwrap_or(10);
@@ -188,8 +276,8 @@ fn main() {
     }
 
     println!(
-        "{:>5}  {:>14}  {:>14}  {:>10}  {:>7}  {:>8}",
-        "year", "cash", "profit", "pax", "load", "flights"
+        "{:>5}  {:>14}  {:>14}  {:>14}  {:>7}  {:>10}  {:>7}",
+        "year", "cash", "revenue", "profit", "margin", "pax", "load"
     );
     let started = Instant::now();
     let total_days = years * 365;
@@ -218,17 +306,21 @@ fn main() {
         let recent = &world.history[world.history.len().saturating_sub(365)..];
         let profit: f64 = recent.iter().map(|d| d.profit().units()).sum();
         let pax: u32 = recent.iter().map(|d| d.passengers).sum();
-        let flights: u32 = recent.iter().map(|d| d.flights_completed).sum();
         let seats: u32 = recent.iter().map(|d| d.seats_offered).sum();
         let load = if seats == 0 {
             0.0
         } else {
             pax as f32 / seats as f32
         };
+        let revenue: f64 = recent.iter().map(|d| d.revenue.units()).sum();
         println!(
-            "{year:>5}  {:>14.0}  {:>14.0}  {pax:>10}  {:>6.1}%  {flights:>8}",
+            "{year:>5}  {:>14.0}  {revenue:>14.0}  {profit:>14.0}  {:>6.1}%  {pax:>10}  {:>6.1}%",
             world.airline.cash.units(),
-            profit,
+            if revenue > 0.0 {
+                profit / revenue * 100.0
+            } else {
+                0.0
+            },
             load * 100.0
         );
     }
@@ -282,6 +374,10 @@ fn main() {
     println!(
         "days the player faced a rival on one of its pairs: {contested_days} of {total_days} (peak {peak_rivals} rivals)"
     );
+
+    if std::env::args().any(|arg| arg == "--sweep") {
+        price_sweep(years.max(1), seed);
+    }
 
     if std::env::args().any(|arg| arg == "--scores") {
         for airline in 0..sim.world().competitors.len() {

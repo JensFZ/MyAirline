@@ -9,6 +9,10 @@
 
 use sim_content::{Airport, EconomyParams};
 
+/// The most a low fare can grow a city pair's market. Suppression has no such
+/// floor - at a high enough fare nobody flies at all.
+pub const MAX_DEMAND_STIMULATION: f64 = 2.0;
+
 /// Travel segments, in the order their shares are read from content.
 pub const SEGMENTS: [&str; 4] = ["business", "leisure", "visiting", "tourism"];
 
@@ -81,6 +85,30 @@ pub fn allocate_passengers(
     }
 
     let reference_fare = reference_fare(distance_km, params);
+
+    // How many people travel at all, before anyone chooses between offers.
+    // Without this the logit saturates: a lone airline doubling its fare kept
+    // two thirds of its passengers, an effective elasticity of -0.67, so
+    // revenue climbed for as long as the price did.
+    let capacity: f64 = offers.iter().map(|offer| offer.seats as f64).sum();
+    let market_fare = if capacity <= 0.0 {
+        reference_fare
+    } else {
+        offers
+            .iter()
+            .map(|offer| offer.price * offer.seats as f64)
+            .sum::<f64>()
+            / capacity
+    };
+    // Cheap fares bring people out, but only so many: two cities hold what they
+    // hold, and an unbounded response would let a giveaway fare conjure a
+    // market that is not there.
+    let response = (market_fare / reference_fare)
+        .max(0.05)
+        .powf(params.market_elasticity)
+        .min(MAX_DEMAND_STIMULATION);
+    let demand = demand * response;
+
     let mut captured = vec![0.0f64; offers.len()];
 
     for segment in SEGMENTS {
@@ -319,13 +347,38 @@ mod tests {
     }
 
     #[test]
-    fn shares_never_exceed_demand() {
+    fn a_low_fare_stimulates_the_market_within_a_bound() {
         let p = params();
         let offers: Vec<Offer> = (0..8).map(|_| offer(40.0)).collect();
         let total: u32 = allocate_passengers(5_000.0, &offers, 800.0, &p)
             .iter()
             .sum();
-        assert!(total <= 5_000, "captured {total} of 5000");
+        assert!(
+            total > 5_000,
+            "a fare well under the market should bring people out"
+        );
+        assert!(
+            total as f64 <= 5_000.0 * MAX_DEMAND_STIMULATION,
+            "captured {total}, more than the stimulation cap allows"
+        );
+    }
+
+    /// The response that makes overcharging a mistake: at a high enough fare
+    /// most of the market simply does not fly.
+    #[test]
+    fn a_high_fare_shrinks_the_market() {
+        let p = params();
+        let reference = reference_fare(800.0, &p);
+        let cheap: u32 = allocate_passengers(5_000.0, &[offer(reference)], 800.0, &p)
+            .iter()
+            .sum();
+        let dear: u32 = allocate_passengers(5_000.0, &[offer(reference * 2.0)], 800.0, &p)
+            .iter()
+            .sum();
+        assert!(
+            dear * 2 < cheap,
+            "doubling the fare should cost more than half the traffic: {dear} vs {cheap}"
+        );
     }
 
     #[test]

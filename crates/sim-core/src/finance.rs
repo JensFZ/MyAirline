@@ -317,7 +317,7 @@ mod tests {
         sim.apply(Command::SkipDay);
 
         let report = FinanceReport::of(sim.world(), sim.content());
-        let starting_cash = 120_000_000.0;
+        let starting_cash = 60_000_000.0;
         let expected = starting_cash + report.lifetime.profit - report.lifetime.capex;
         // To the cent: the ledger either explains the cash or it does not.
         assert!(
@@ -335,7 +335,7 @@ mod tests {
         let report = FinanceReport::of(sim.world(), sim.content());
         let before = report.cash;
 
-        let borrowed = 20_000_000.0;
+        let borrowed = 10_000_000.0;
         let events = sim.apply(Command::TakeLoan { amount: borrowed });
         assert!(
             !events
@@ -355,7 +355,7 @@ mod tests {
 
         let after = FinanceReport::of(sim.world(), sim.content());
         let window = &after.lifetime;
-        let expected = 120_000_000.0 + borrowed + window.profit
+        let expected = 60_000_000.0 + borrowed + window.profit
             - window.capex
             - window.interest
             - repaid_principal(sim.world());

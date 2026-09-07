@@ -51,12 +51,20 @@ impl Personality {
 
     /// Multiplier applied to the reference fare when this airline prices a
     /// route.
+    ///
+    /// All four sit inside the band where a route can actually pay for itself.
+    /// They used to spread wider, which was harmless while demand barely
+    /// responded to price - once it did, the low-cost profiles were structurally
+    /// loss-making, and an airline that cannot make money is not a competitor.
+    /// The character is in the ordering and in what each one trades away: the
+    /// low-cost carrier takes a thin margin and fills its aircraft, the premium
+    /// one charges more and flies emptier.
     pub fn price_bias(self) -> f64 {
         match self {
-            Personality::LowCost => 0.74,
-            Personality::Premium => 1.28,
-            Personality::RegionalIncumbent => 1.05,
-            Personality::Expansionist => 0.92,
+            Personality::LowCost => 0.92,
+            Personality::Premium => 1.32,
+            Personality::RegionalIncumbent => 1.15,
+            Personality::Expansionist => 1.02,
         }
     }
 

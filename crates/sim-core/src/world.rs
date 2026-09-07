@@ -247,7 +247,11 @@ impl World {
             start_date,
             airline: Airline {
                 name: airline_name,
-                cash: Money::from_units(120_000_000),
+                // Enough for one aircraft and a working balance, not enough to
+                // coast. The old 120 M covered the whole starter fleet twice
+                // over, so the opening had no decision in it and the credit
+                // system nothing to do.
+                cash: Money::from_units(60_000_000),
                 reputation: 50.0,
                 home_base,
                 loans: Vec::new(),

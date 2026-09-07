@@ -63,7 +63,7 @@ fn a_campaign_starts_and_returns_a_world() {
 
     assert_eq!(start["snapshot"]["airlineName"], "IPC Air");
     assert_eq!(start["snapshot"]["homeBase"], "EDDF");
-    assert_eq!(start["snapshot"]["aircraft"].as_array().unwrap().len(), 2);
+    assert_eq!(start["snapshot"]["aircraft"].as_array().unwrap().len(), 1);
     assert!(start["catalog"]["airports"].as_array().unwrap().len() >= 10);
     assert!(start["catalog"]["aircraftTypes"].as_array().unwrap().len() >= 3);
 }

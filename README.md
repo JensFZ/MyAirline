@@ -99,12 +99,31 @@ competition.
 
 ### The demand model
 
-Two steps, the way real traffic forecasting works. A gravity model gives the
-daily travel demand between two cities from their catchments and the distance
-between them. A multinomial logit then splits that demand across the offers
-available, plus an outside option for not flying at all. Each of the four travel
-segments has its own price elasticity; the numbers live in
-`content/economy.json`, so rebalancing needs no recompile.
+Three steps, the way real traffic forecasting works.
+
+1. A gravity model gives the daily travel demand between two cities from their
+   catchments and the distance between them.
+2. That market then **responds to the fares on offer** — `market_elasticity`,
+   capped at doubling on the upside because two cities hold what they hold.
+3. A multinomial logit splits whoever travels across the offers available, plus
+   an outside option for not flying.
+
+Steps 2 and 3 are separate effects and the model needs both. With only the
+logit it saturates: a lone airline that doubled its fare kept two thirds of its
+passengers — an effective elasticity of −0.67 — so revenue climbed for as long
+as the price did and overcharging was never a mistake. With both, the effective
+elasticity is −1.5, inside the range measured for air travel, and revenue peaks
+near the reference fare.
+
+Measured with capacity comfortably above demand (`--sweep` in the test bench):
+
+| fare vs reference | 0.6 | 0.8 | 1.0 | 1.2 | 1.5 | 2.0 |
+|---|---|---|---|---|---|---|
+| load factor | 98 % | 94 % | 85 % | 73 % | 53 % | 30 % |
+| operating margin | −36 % | −5 % | +9 % | **+15 %** | +11 % | −9 % |
+
+Both directions cost money, and the numbers live in `content/economy.json`, so
+rebalancing needs no recompile.
 
 ## Running it
 
@@ -283,10 +302,11 @@ and saves that survive closing the game.
 Not yet built: staff, infrastructure, marketing, suppliers, loans and the fuel
 market.
 
-**M4 is met.** Rivals now enter the player's markets and hold ground there. In
-the reference ten-year run the player faces a competitor on one of its own
-pairs on **397 of 3650 days**, two rivals at the peak, and feels it: load factor
-slips from 98.6 % to 97.3 % and the annual result from 24.3 M to 23.8 M.
+**M4 is met.** Rivals enter the player's markets and hold ground there — in the
+reference ten-year run the player shares one of its own pairs with a competitor
+on 173 of 3650 days. All eight rivals now survive a decade, seven of them at
+the route cap, and the low-cost profiles are the strongest of them: the
+personality that undercuts wins volume, which is what it is supposed to do.
 
 Getting there took financing. The ranking had rated the player's routes highly
 for a while — Frankfurt–Hamburg was the single best opportunity Hanseatic Air
@@ -299,9 +319,22 @@ tied to one seeded campaign, and honestly so: entry is not guaranteed in every
 world. A rival has to be based near the player, be solvent enough to buy, and
 rank the pair top of a list of eighty.
 
-The economy is still not balanced — a passive player compounds to about 24 M a
-year and load factor sits near the ceiling — but it can now be balanced against
-something.
+### What the economy still does
+
+A campaign now opens with one aircraft and 60 M rather than two and 120 M, so
+the second aircraft is a decision — pay for it, borrow against the first, or
+run one route properly.
+
+A passive player on a single trunk route still earns a **50 % operating
+margin**, and that is not a calibration error: Frankfurt–Hamburg carries about
+1150 travellers a day and one regional jet offers 560 seats. A monopolist whose
+capacity is scarce earns a scarcity rent, and the model is right to pay it.
+
+The counterweight is supposed to be competition, and it is still too rare. The
+demand model, the fare curve and the cost model can now be checked against
+something; what cannot yet be checked is a market where the player is
+routinely challenged. That is where the next work belongs — not in the
+economy's numbers.
 
 ### Airport charges
 

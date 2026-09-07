@@ -77,9 +77,16 @@ pub struct EconomyParams {
     pub fuel_price_per_litre: f64,
     /// Crew cost per block hour and seat.
     pub crew_cost_per_block_hour: f64,
-    /// Price elasticity per travel segment; more negative = more price
-    /// sensitive.
+    /// Price elasticity per travel segment, used to split travellers across
+    /// competing offers; more negative = more price sensitive.
     pub elasticity: BTreeMap<String, f64>,
+    /// How the size of the whole market responds to the fares on offer, as
+    /// opposed to how travellers choose between them.
+    ///
+    /// Two separate effects, and the model needs both. A logit alone saturates:
+    /// a monopolist raising fares loses share to "not flying" far too slowly,
+    /// so revenue rises without limit and overcharging is never punished.
+    pub market_elasticity: f64,
     /// Share of total demand per segment; must sum to 1.
     pub segment_share: BTreeMap<String, f64>,
     /// Multiplier per weekday, Monday first.

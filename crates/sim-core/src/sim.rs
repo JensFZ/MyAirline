@@ -747,14 +747,9 @@ pub fn new_campaign(
     world.competitors = crate::market::seed_competitors(&content);
     crate::market::build_initial_networks(&mut world, &content);
     let mut sim = Sim::new(world, content);
-    // Two regional jets: enough to open a route on day one and still leave
-    // working capital, but far too little to coast on.
-    sim.dispatch(
-        Command::BuyAircraft {
-            type_id: "rj-70".into(),
-        },
-        &mut Vec::new(),
-    )?;
+    // One regional jet. The second is the player's first real decision: pay
+    // outright, borrow against the first, or run one route properly. Two of
+    // them plus 120 M in the bank left nothing to decide.
     sim.dispatch(
         Command::BuyAircraft {
             type_id: "rj-70".into(),
@@ -793,7 +788,7 @@ mod tests {
     fn a_new_campaign_has_a_fleet_and_cash() {
         let sim = campaign();
         let snap = sim.snapshot();
-        assert_eq!(snap.aircraft.len(), 2);
+        assert_eq!(snap.aircraft.len(), 1, "a campaign opens with one aircraft");
         assert!(snap.cash > 0.0);
         assert_eq!(snap.routes.len(), 0);
     }
