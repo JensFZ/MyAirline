@@ -323,10 +323,18 @@ impl Sim {
             let status = self.world.aircraft[id].status;
             let next = match status {
                 AircraftStatus::Idle => continue,
-                AircraftStatus::InFlight { minutes_remaining } => {
+                AircraftStatus::InFlight {
+                    minutes_remaining,
+                    total_minutes,
+                    from,
+                    to,
+                } => {
                     if minutes_remaining > 1 {
                         AircraftStatus::InFlight {
                             minutes_remaining: minutes_remaining - 1,
+                            total_minutes,
+                            from,
+                            to,
                         }
                     } else {
                         self.complete_flight(id, events);
@@ -534,6 +542,9 @@ impl Sim {
             self.world.today.crew_cost += Money::from_f64(crew);
             self.world.aircraft[id].status = AircraftStatus::InFlight {
                 minutes_remaining: flight_minutes,
+                total_minutes: flight_minutes,
+                from: self.world.aircraft[id].location,
+                to: heading_to,
             };
 
             events.push(Event::FlightDeparted {
@@ -942,6 +953,75 @@ mod tests {
                 .any(|e| matches!(e, Event::AircraftGrounded { .. })),
             "expected a grounding, got {events:?}"
         );
+    }
+
+    /// The live map draws aircraft from these three fields, so they have to
+    /// describe a real leg that advances monotonically and lands at the far end.
+    #[test]
+    fn a_flight_reports_a_position_along_its_leg() {
+        let mut sim = campaign();
+        sim.apply(Command::OpenRoute {
+            origin: "EDDF".into(),
+            destination: "EDDH".into(),
+            price: 95.0,
+            daily_frequency: 3,
+        });
+        let (aircraft, route) = ids(&sim);
+        sim.apply(Command::AssignAircraft {
+            aircraft_id: aircraft.clone(),
+            route_id: route,
+        });
+
+        // Get airborne: departures only start at 06:00.
+        let mut progress = Vec::new();
+        for _ in 0..(7 * 60) {
+            sim.apply(Command::Tick { minutes: 1 });
+            let view = sim
+                .snapshot()
+                .aircraft
+                .into_iter()
+                .find(|a| a.id == aircraft)
+                .expect("aircraft exists");
+            if view.status == "inFlight" {
+                assert_eq!(view.leg_origin.as_deref(), Some("EDDF"));
+                assert_eq!(view.leg_destination.as_deref(), Some("EDDH"));
+                assert!(
+                    (0.0..=1.0).contains(&view.leg_progress),
+                    "progress {} outside 0..1",
+                    view.leg_progress
+                );
+                progress.push(view.leg_progress);
+            }
+        }
+
+        assert!(
+            progress.len() > 10,
+            "expected a flight, saw {} minutes airborne",
+            progress.len()
+        );
+        assert!(
+            progress.windows(2).all(|w| w[1] >= w[0]),
+            "progress went backwards"
+        );
+        assert!(
+            *progress.first().unwrap() < 0.2,
+            "should start near the origin"
+        );
+        assert!(
+            *progress.last().unwrap() > 0.8,
+            "should end near the destination"
+        );
+    }
+
+    #[test]
+    fn a_grounded_aircraft_has_no_leg() {
+        let sim = campaign();
+        for view in sim.snapshot().aircraft {
+            assert_eq!(view.status, "idle");
+            assert!(view.leg_origin.is_none());
+            assert!(view.leg_destination.is_none());
+            assert_eq!(view.leg_progress, 0.0);
+        }
     }
 
     #[test]

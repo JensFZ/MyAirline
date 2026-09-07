@@ -12,7 +12,7 @@ narrow, typed channel.
 
 ```
 Shell:  Tauri 2 (desktop + mobile)  │  browser (web)
-UI:     TypeScript + Svelte 5 — DOM tables, PixiJS map (planned)
+UI:     TypeScript + Svelte 5 — DOM tables, Canvas2D world map
 Bridge: generated types; Web Worker in the browser, IPC natively
 Core:   Rust — headless, deterministic, no engine, no I/O
 Content: JSON — airports, aircraft types, economy parameters
@@ -121,18 +121,59 @@ Densities (row heights, hit targets, type sizes) come from tokens in
 `app/src/lib/design/tokens.css` and switch at the touch breakpoint. A component
 that hard-codes a height is a bug.
 
+## The live map
+
+The second UI mode: a dark full-bleed world map with the management chrome out
+of the way entirely. Reached with the **Live-Karte** button or the **L** key.
+
+Aircraft are placed by interpolating the snapshot's `legProgress` along the
+great circle between the leg's endpoints. The simulation decides where an
+aircraft is; the map only draws it. Nothing on this screen runs on its own
+clock, so pausing the game freezes the map exactly where the world is.
+
+Two deliberate departures from the plan, both contained:
+
+- **Canvas2D, not PixiJS.** The scene is a few hundred static line segments and
+  one sprite per airborne aircraft — a scale where WebGL buys nothing and a
+  400 kB dependency costs real first-load time on a phone. All canvas code is
+  in `app/src/lib/map/WorldMap.svelte`, so swapping renderers stays local if the
+  fleet ever reaches the thousands.
+- **Web Mercator with great-circle routes.** Mercator distorts area but
+  preserves local shape, so countries look like themselves; routes drawn as
+  great circles come out as the curves aircraft actually fly.
+
+### Map data
+
+`app/src/lib/map/land.json` is Natural Earth 110m land (public domain),
+simplified to 32 kB. It is committed because it is a build input, not a build
+output. To regenerate it after changing the simplification:
+
+```bash
+curl -L -o ne_110m_land.geojson   https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_110m_land.geojson
+node tools/build-map.mjs ne_110m_land.geojson
+```
+
+The zoom cap in `WorldMap.svelte` is set to where 110m data runs out of detail.
+Zooming closer than that needs the 50m or 10m dataset, not a different
+tolerance.
+
 ## Where this is
 
-Milestone M0–M1 of the plan: the skeleton, the design system and the shell, with
-enough of a vertical slice to prove the architecture end to end. A campaign can
-be started, routes opened, aircraft bought and assigned, and days simulated in
-real time or skipped — in a browser, in a desktop window, and at a phone-sized
-viewport, from one codebase.
+Milestone M0–M1 of the plan plus most of M2: the skeleton, the design system,
+the shell and the live map. A campaign can be started, routes opened, aircraft
+bought and assigned, and days simulated in real time or skipped — watched on the
+map or skipped to a report — in a browser, in a desktop window, and at a
+phone-sized viewport, from one codebase.
 
 The Android and iOS projects are generated on demand (`pnpm android:init`,
 `pnpm ios:init`) and are not committed; they need the Android SDK/NDK and Xcode
 respectively, so neither has been run on a device yet.
 
-Not yet built: the live map view, competitors, staff, infrastructure, marketing,
-suppliers, and the deeper financial model. The plan that covers them is in
-`docs/plan.md`.
+Still open in M2: a finance screen, and save/load in the UI — the save format
+works and is tested on both transports, but no button calls it yet, so a
+campaign cannot be kept.
+
+Not yet built: competitors, staff, infrastructure, marketing, suppliers, and the
+deeper financial model. The economy is also not balanced — a ten-year run holds
+97 % load factor because nothing competes for the passengers. The plan that
+covers all of it is in `docs/plan.md`.

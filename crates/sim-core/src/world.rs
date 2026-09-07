@@ -22,8 +22,18 @@ pub struct Airline {
 pub enum AircraftStatus {
     /// On the ground at `location`, available for assignment.
     Idle,
-    /// Flying leg of its assigned route; `minutes_remaining` counts down.
-    InFlight { minutes_remaining: u32 },
+    /// Flying a leg of its assigned route.
+    ///
+    /// The endpoints and the leg's full duration are carried here rather than
+    /// re-derived by the reader: the live map needs a position every frame, and
+    /// a UI that recomputed block times from distance and cruise speed would be
+    /// a second, silently diverging copy of the flight rules.
+    InFlight {
+        minutes_remaining: u32,
+        total_minutes: u32,
+        from: AirportId,
+        to: AirportId,
+    },
     /// Turnaround between legs.
     Turnaround { minutes_remaining: u32 },
     /// Out of service until the maintenance work is done.

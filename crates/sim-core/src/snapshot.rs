@@ -53,6 +53,14 @@ pub struct AircraftView {
     /// Minutes left in the current status; 0 when idle.
     pub status_minutes: u32,
     pub route_id: Option<String>,
+    /// Where the current leg started; `None` unless in flight.
+    pub leg_origin: Option<String>,
+    /// Where it is heading; `None` unless in flight.
+    pub leg_destination: Option<String>,
+    /// 0..=1 along the current leg. The live map interpolates the position
+    /// from this, so it is the sim that decides where an aircraft is, not the
+    /// renderer.
+    pub leg_progress: f32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -95,15 +103,32 @@ impl Snapshot {
                 .map(|(id, ac)| {
                     let (status, minutes) = match ac.status {
                         AircraftStatus::Idle => ("idle", 0),
-                        AircraftStatus::InFlight { minutes_remaining } => {
-                            ("inFlight", minutes_remaining)
-                        }
+                        AircraftStatus::InFlight {
+                            minutes_remaining, ..
+                        } => ("inFlight", minutes_remaining),
                         AircraftStatus::Turnaround { minutes_remaining } => {
                             ("turnaround", minutes_remaining)
                         }
                         AircraftStatus::Maintenance { minutes_remaining } => {
                             ("maintenance", minutes_remaining)
                         }
+                    };
+                    let (leg_origin, leg_destination, leg_progress) = match ac.status {
+                        AircraftStatus::InFlight {
+                            minutes_remaining,
+                            total_minutes,
+                            from,
+                            to,
+                        } => {
+                            let flown = total_minutes.saturating_sub(minutes_remaining);
+                            let progress = if total_minutes == 0 {
+                                1.0
+                            } else {
+                                flown as f32 / total_minutes as f32
+                            };
+                            (Some(from.to_string()), Some(to.to_string()), progress)
+                        }
+                        _ => (None, None, 0.0),
                     };
                     AircraftView {
                         id: encode(id),
@@ -115,6 +140,9 @@ impl Snapshot {
                         status: status.to_string(),
                         status_minutes: minutes,
                         route_id: ac.route.map(encode),
+                        leg_origin,
+                        leg_destination,
+                        leg_progress,
                     }
                 })
                 .collect(),

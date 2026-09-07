@@ -9,7 +9,14 @@ use crate::world::World;
 use serde::{Deserialize, Serialize};
 
 /// Bumped whenever `World`'s serialised shape changes.
-pub const SAVE_VERSION: u16 = 1;
+///
+/// 2 - flights carry their endpoints and duration, for the live map.
+/// 1 - initial shape.
+pub const SAVE_VERSION: u16 = 2;
+
+/// The oldest version this build can still read. Everything from here up must
+/// either deserialise directly or have a migration step in `load`.
+const MIN_SUPPORTED_VERSION: u16 = 2;
 
 const MAGIC: &[u8; 4] = b"AIRL";
 
@@ -19,6 +26,8 @@ pub enum SaveError {
     BadMagic,
     #[error("save version {found} is newer than this build supports ({supported})")]
     TooNew { found: u16, supported: u16 },
+    #[error("save version {found} is too old to load (oldest supported: {oldest})")]
+    TooOld { found: u16, oldest: u16 },
     #[error("save data is corrupt: {0}")]
     Corrupt(postcard::Error),
 }
@@ -51,8 +60,15 @@ pub fn load(bytes: &[u8]) -> Result<World, SaveError> {
             supported: SAVE_VERSION,
         });
     }
-    // Version 1 is the current shape; older versions will be migrated here as
-    // the format evolves.
+    // Refusing an unmigratable save is the whole point of the version byte:
+    // postcard is a compact positional format, so a mismatched shape does not
+    // fail to parse - it parses into nonsense.
+    if version < MIN_SUPPORTED_VERSION {
+        return Err(SaveError::TooOld {
+            found: version,
+            oldest: MIN_SUPPORTED_VERSION,
+        });
+    }
     let payload: Payload = postcard::from_bytes(&bytes[6..]).map_err(SaveError::Corrupt)?;
     Ok(payload.world)
 }
@@ -133,6 +149,14 @@ mod tests {
     #[test]
     fn garbage_is_rejected() {
         assert!(matches!(load(b"nope"), Err(SaveError::BadMagic)));
+    }
+
+    #[test]
+    fn a_save_from_a_dropped_version_is_rejected() {
+        let sim = played_campaign();
+        let mut bytes = save(sim.world()).unwrap();
+        bytes[4] = 1; // the pre-release shape
+        assert!(matches!(load(&bytes), Err(SaveError::TooOld { .. })));
     }
 
     #[test]

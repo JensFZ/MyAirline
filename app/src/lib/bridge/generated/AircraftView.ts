@@ -4,4 +4,18 @@ export type AircraftView = { id: string, registration: string, typeId: string, s
 /**
  * Minutes left in the current status; 0 when idle.
  */
-statusMinutes: number, routeId: string | null, };
+statusMinutes: number, routeId: string | null, 
+/**
+ * Where the current leg started; `None` unless in flight.
+ */
+legOrigin: string | null, 
+/**
+ * Where it is heading; `None` unless in flight.
+ */
+legDestination: string | null, 
+/**
+ * 0..=1 along the current leg. The live map interpolates the position
+ * from this, so it is the sim that decides where an aircraft is, not the
+ * renderer.
+ */
+legProgress: number, };

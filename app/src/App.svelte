@@ -17,11 +17,16 @@
   import Fleet from './screens/Fleet.svelte';
   import Network from './screens/Network.svelte';
   import Market from './screens/Market.svelte';
+  import LiveView from './live/LiveView.svelte';
 
   const game = new Game();
 
   let airlineName = $state('Condor Air');
   let homeBase = $state('EDDF');
+
+  /** The live map is a mode, not a screen: it takes the whole window and the
+   *  management chrome steps out of the way entirely, as in the reference UI. */
+  let liveOpen = $state(false);
 
   const NAV: NavItem[] = [
     { id: 'hub', label: 'Übersicht', icon: '⌂', group: 'betrieb' },
@@ -35,6 +40,7 @@
     { keys: '1–5', action: 'Geschwindigkeit' },
     { keys: 'N', action: 'Tag überspringen' },
     { keys: 'Esc', action: 'Auswahl aufheben' },
+    { keys: 'L', action: 'Live-Karte' },
     { keys: 'Simulation', action: game.backend === 'tauri' ? 'nativ (Shell)' : 'WebAssembly (Worker)' },
   ];
 
@@ -47,11 +53,17 @@
     if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
     if (!started) return;
 
+    if (event.key === 'Escape' && liveOpen) {
+      liveOpen = false;
+      return;
+    }
     if (event.code === 'Space') {
       event.preventDefault();
       game.toggle();
     } else if (event.key.toLowerCase() === 'n') {
       void game.skipDay();
+    } else if (event.key.toLowerCase() === 'l') {
+      liveOpen = !liveOpen;
     } else {
       const index = Number(event.key) - 1;
       if (index >= 0 && index < SPEEDS.length) game.setSpeed(SPEEDS[index] as Speed);
@@ -111,6 +123,7 @@
           <button class="ctrl wide" disabled={game.busy} onclick={() => void game.skipDay()}>
             Tag überspringen
           </button>
+          <button class="ctrl wide live" onclick={() => (liveOpen = true)}>Live-Karte</button>
         </div>
       {/snippet}
     </TitleBar>
@@ -161,6 +174,10 @@
 
     <StatusBar hints={HINTS} />
   </div>
+
+  {#if liveOpen}
+    <LiveView {game} onclose={() => (liveOpen = false)} />
+  {/if}
 {/if}
 
 <style>
@@ -275,6 +292,12 @@
   .ctrl.wide {
     margin-left: var(--space-3);
     white-space: nowrap;
+  }
+
+  .ctrl.live {
+    margin-left: var(--space-2);
+    border-color: var(--highlight);
+    color: var(--highlight);
   }
 
   .resources {
