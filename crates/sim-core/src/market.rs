@@ -38,6 +38,9 @@ const CASH_RESERVE: f64 = 8_000_000.0;
 /// Fraction of an aircraft's price recovered when a rival drops a route.
 const CLOSURE_RECOVERY: f64 = 0.6;
 
+/// City pairs with everyone offering on them, built once per allocation.
+type PairOffers = Vec<((AirportId, AirportId), Vec<(OfferOwner, Offer)>)>;
+
 /// Who an offer on a city pair belongs to.
 #[derive(Debug, Clone, Copy)]
 enum OfferOwner {
@@ -64,7 +67,7 @@ fn pair_key(a: AirportId, b: AirportId) -> (AirportId, AirportId) {
 /// subtracted, so a recompute never hands a route a second full-day allowance.
 pub fn allocate_day(world: &mut World, content: &Content) {
     let date = world.date();
-    let mut pairs: Vec<((AirportId, AirportId), Vec<(OfferOwner, Offer)>)> = Vec::new();
+    let mut pairs: PairOffers = Vec::new();
 
     let mut push = |key: (AirportId, AirportId), entry: (OfferOwner, Offer)| {
         if let Some(slot) = pairs.iter_mut().find(|(existing, _)| *existing == key) {
@@ -363,9 +366,11 @@ fn market_options(
     index: usize,
 ) -> (Vec<MarketOption>, Vec<RoutePlan>) {
     let airline = &world.competitors[index];
-    let Some(base) = content.airport(airline.base.as_str()) else {
+    // The base itself only has to exist; every origin is resolved in the loop
+    // below, because rivals fly from their second hubs too.
+    if content.airport(airline.base.as_str()).is_none() {
         return (Vec::new(), Vec::new());
-    };
+    }
     let date = world.date();
 
     // Who is already on each pair, and what they charge. The count discounts

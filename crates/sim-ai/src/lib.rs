@@ -231,7 +231,7 @@ pub fn decide(
     //    moment they fill up, and a market that has stopped moving is not
     //    competition.
     let closing_already = !closing.is_empty();
-    let room = situation.route_count + 1 <= situation.max_routes || closing_already;
+    let room = situation.route_count < situation.max_routes || closing_already;
     {
         let spendable = situation.cash - situation.reserve;
         let mut best: Option<(f64, usize)> = None;
