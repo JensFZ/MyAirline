@@ -43,12 +43,39 @@ reproducible bug reports possible. `cargo test -p sim-core` enforces it.
 | `sim-core` | World state, the tick loop, commands, events, snapshots, saves. The only place anything mutates. |
 | `sim-econ` | Demand and cost model. Pure functions. |
 | `sim-ops` | Flight operations rules — range, runways, block times, maintenance. Pure functions. |
-| `sim-ai` | Competitor airlines. Personality model in place; decision logic pending. |
+| `sim-ai` | Competitor airlines: what to open, close and charge. Pure functions. |
 | `sim-content` | Loads and validates the content pack. |
 | `sim-wasm` | WebAssembly facade for the browser. Conversion only, no logic. |
 | `sim-ffi` | Tauri command facade for desktop and mobile. Same operations, native transport. Its `tests/ipc.rs` drives them through a headless Tauri app. |
 | `airline-shell` (`src-tauri/`) | The window. Six lines of wiring on top of `sim-ffi`. |
 | `sim-testbench` | Headless runner: simulates years, guards balance and the per-day time budget. |
+
+### Competition
+
+Rivals are not a penalty applied to the player's numbers. Every airline's offer
+on a city pair — the player's route and each rival's — goes into **one**
+`allocate_passengers` call, so losing share to a competitor is the same
+mechanism as winning it back by undercutting them.
+
+They are simulated at the route level, once a day: a rival's fleet is seats a
+day, not aircraft moving on the map. They pay the same fuel, crew and airport
+charges the player does, through the same functions. What they skip is flying
+each aircraft minute by minute, which would spend most of the tick budget
+producing numbers nobody sees.
+
+Two constraints keep them honest rather than magical:
+
+- **Aircraft physics.** A rival's frequency is capped by what one aircraft can
+  actually fly in a day, block time and turnaround included. Without it a rival
+  would run two round trips on a 4500 km sector — 18 000 km in a day — and
+  long-haul would look several times more profitable than it is.
+- **Money.** Opening a route buys the aircraft that route needs, from the same
+  catalogue the player buys from. An airline that cannot pay does not expand,
+  and one that runs out of cash stops flying.
+
+Personalities differ by what they charge, what return they demand before
+opening a route, how long they give a bad one, and how strongly they favour
+their own hub — not by following different scripts.
 
 ### The demand model
 
@@ -213,14 +240,18 @@ respectively, so neither has been run on a device yet.
 M2 is complete: hub, network, fleet, aircraft market, finance, the live map,
 and saves that survive closing the game.
 
-Not yet built: competitors, staff, infrastructure, marketing, suppliers, loans
-and the fuel market.
+Not yet built: staff, infrastructure, marketing, suppliers, loans and the fuel
+market.
 
-The economy is not balanced. **Nothing competes for passengers**, so load
-factor pins near 100 %, fares can be set almost anywhere, and a ten-year run
-compounds to about 24 M a year in profit. The demand model is never really
-tested until there are rivals — which is why competitors come before any
-tuning.
+Competitors exist and the market is genuinely shared, but they do not yet
+reliably attack the player. In the test bench's scenario the rivals build
+14-route networks, trade routes, and two of eight go bankrupt — while never
+choosing either of the player's two city pairs, so a passive player still
+compounds to about 24 M a year. The mechanism is tested directly
+(`a_rival_on_the_same_pair_takes_passengers`); what is missing is the
+behaviour that makes them pick a fat, lightly-served pair over the many
+alternatives they can see. That is the next thing to tune, and until it lands
+the economy cannot be balanced honestly.
 
 ### Airport charges
 

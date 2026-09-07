@@ -112,6 +112,53 @@ fn main() {
         );
     }
 
+    // Rivals: the market is only being tested if they actually built networks.
+    println!();
+    println!(
+        "{:<20} {:<18} {:>12} {:>7} {:>9} {:>6}",
+        "airline", "profile", "cash", "routes", "pax/day", "rep"
+    );
+    for airline in &sim.world().competitors {
+        println!(
+            "{:<20} {:<18} {:>12.0} {:>7} {:>9} {:>6.0}{}",
+            airline.name,
+            airline.personality.label(),
+            airline.cash.units(),
+            airline.routes.len(),
+            airline.passengers_yesterday,
+            airline.reputation,
+            if airline.bankrupt { "  BANKRUPT" } else { "" },
+        );
+    }
+
+    // Which pairs the rivals actually chose, and where they meet the player.
+    let player_pairs: Vec<(String, String)> = sim
+        .snapshot()
+        .routes
+        .iter()
+        .map(|r| (r.origin.clone(), r.destination.clone()))
+        .collect();
+    let mut contested = 0;
+    println!();
+    for airline in &sim.world().competitors {
+        let pairs: Vec<String> = airline
+            .routes
+            .iter()
+            .map(|r| {
+                let key = (r.origin.to_string(), r.destination.to_string());
+                let hit = player_pairs
+                    .iter()
+                    .any(|(a, b)| (*a == key.0 && *b == key.1) || (*a == key.1 && *b == key.0));
+                if hit {
+                    contested += 1;
+                }
+                format!("{}-{}{}", key.0, key.1, if hit { "*" } else { "" })
+            })
+            .collect();
+        println!("{:<20} {}", airline.name, pairs.join(" "));
+    }
+    println!("contested routes (marked *): {contested}");
+
     let elapsed = started.elapsed();
     let per_day_ms = elapsed.as_secs_f64() * 1000.0 / total_days as f64;
     println!();

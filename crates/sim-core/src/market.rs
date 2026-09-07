@@ -1,0 +1,842 @@
+//! The daily market: who gets which passengers, and how the rivals fare.
+//!
+//! This is where competition actually happens. Every airline's offer on a city
+//! pair — the player's route and every rival's — goes into one
+//! `allocate_passengers` call, so a competitor taking share is the same
+//! mechanism as the player losing it, not a separate penalty applied
+//! afterwards.
+//!
+//! Rivals are settled at the route level, once a day. They pay the same fuel,
+//! crew and airport charges the player does, computed with the same functions;
+//! what they skip is flying each aircraft minute by minute, which would cost
+//! most of the tick budget to produce numbers nobody sees.
+
+use crate::ids::{AirportId, RouteId};
+use crate::money::Money;
+use crate::world::{AiRoute, Competitor, World};
+use sim_ai::{Decision, MarketOption, Personality, RouteReport, Situation};
+use sim_content::{distance_km, Content};
+use sim_econ::Offer;
+
+/// Days between an AI airline's strategy reviews. Rivals are staggered across
+/// the week by index, so the market shifts continuously instead of lurching
+/// every seventh day.
+pub const REVIEW_INTERVAL_DAYS: u32 = 7;
+
+/// The most routes any rival will hold. Without a cap the expansionist grows
+/// until the candidate list runs out, which is not a strategy.
+const MAX_AI_ROUTES: usize = 14;
+
+/// Airports a rival will open routes from: its base plus the busiest few it
+/// already serves. Capped because every extra origin multiplies the candidate
+/// list, and an airline with a dozen hubs is not a strategy either.
+const MAX_ORIGINS: usize = 4;
+
+/// Cash a rival keeps back rather than spending on another route.
+const CASH_RESERVE: f64 = 8_000_000.0;
+
+/// Fraction of an aircraft's price recovered when a rival drops a route.
+const CLOSURE_RECOVERY: f64 = 0.6;
+
+/// Who an offer on a city pair belongs to.
+#[derive(Debug, Clone, Copy)]
+enum OfferOwner {
+    Player(RouteId),
+    Ai { airline: usize, route: usize },
+}
+
+/// A city pair key that does not care about direction: a route EDDF-EDDH and
+/// one EDDH-EDDF compete for the same travellers.
+fn pair_key(a: AirportId, b: AirportId) -> (AirportId, AirportId) {
+    if a <= b {
+        (a, b)
+    } else {
+        (b, a)
+    }
+}
+
+/// Runs the allocation and writes each route's share back.
+///
+/// Safe to call in the middle of a day, and it has to be: assigning an
+/// aircraft or changing a fare rearranges who is offering what, and the market
+/// has to be recomputed against every rival rather than against the player's
+/// own route alone. Legs already flown and passengers already carried are
+/// subtracted, so a recompute never hands a route a second full-day allowance.
+pub fn allocate_day(world: &mut World, content: &Content) {
+    let date = world.date();
+    let mut pairs: Vec<((AirportId, AirportId), Vec<(OfferOwner, Offer)>)> = Vec::new();
+
+    let mut push = |key: (AirportId, AirportId), entry: (OfferOwner, Offer)| {
+        if let Some(slot) = pairs.iter_mut().find(|(existing, _)| *existing == key) {
+            slot.1.push(entry);
+        } else {
+            pairs.push((key, vec![entry]));
+        }
+    };
+
+    // --- the player's routes ---
+    for (id, route) in world.routes.iter() {
+        if !route.active {
+            continue;
+        }
+        let assigned: Vec<u32> = world
+            .aircraft
+            .iter()
+            .filter(|(_, ac)| ac.route == Some(id))
+            .map(|(_, ac)| ac.seats)
+            .collect();
+        if assigned.is_empty() {
+            continue;
+        }
+        let seats = assigned.iter().sum::<u32>() * route.daily_frequency * 2;
+        push(
+            pair_key(route.origin, route.destination),
+            (
+                OfferOwner::Player(id),
+                Offer {
+                    price: route.price.units(),
+                    seats,
+                    reputation: world.airline.reputation,
+                    frequency: route.daily_frequency * assigned.len() as u32,
+                },
+            ),
+        );
+    }
+
+    // --- the rivals' routes ---
+    for (airline_index, airline) in world.competitors.iter().enumerate() {
+        if airline.bankrupt {
+            continue;
+        }
+        for (route_index, route) in airline.routes.iter().enumerate() {
+            push(
+                pair_key(route.origin, route.destination),
+                (
+                    OfferOwner::Ai {
+                        airline: airline_index,
+                        route: route_index,
+                    },
+                    Offer {
+                        price: route.price.units(),
+                        seats: route.daily_seats(),
+                        reputation: airline.reputation,
+                        frequency: route.daily_frequency,
+                    },
+                ),
+            );
+        }
+    }
+
+    // --- allocate each pair once, across everyone on it ---
+    let mut player_share: Vec<(RouteId, u32)> = Vec::new();
+    let mut ai_share: Vec<((usize, usize), u32)> = Vec::new();
+
+    for (key, entries) in &pairs {
+        let (Some(from), Some(to)) = (
+            content.airport(key.0.as_str()),
+            content.airport(key.1.as_str()),
+        ) else {
+            continue;
+        };
+        let distance = distance_km(from, to);
+        let demand = sim_econ::base_daily_demand(
+            from,
+            to,
+            distance,
+            &content.economy,
+            date.weekday(),
+            date.month,
+        );
+        let offers: Vec<Offer> = entries.iter().map(|(_, offer)| *offer).collect();
+        let allocation = sim_econ::allocate_passengers(demand, &offers, distance, &content.economy);
+
+        for ((owner, _), pax) in entries.iter().zip(allocation) {
+            match owner {
+                OfferOwner::Player(id) => player_share.push((*id, pax)),
+                OfferOwner::Ai { airline, route } => ai_share.push(((*airline, *route), pax)),
+            }
+        }
+    }
+
+    // --- write back ---
+    // Routes that got no allocation this pass are idle today: no aircraft, or
+    // closed. Clear them before applying the shares.
+    for (_, route) in world.routes.iter_mut() {
+        route.departures_planned_today = route.flights_today;
+        route.pax_pool = 0;
+    }
+    for (id, pax) in player_share {
+        let assigned = world
+            .aircraft
+            .iter()
+            .filter(|(_, ac)| ac.route == Some(id))
+            .count() as u32;
+        let route = &mut world.routes[id];
+        let planned = route.daily_frequency * 2 * assigned;
+        route.departures_planned_today = planned.max(route.flights_today);
+        route.pax_pool = pax.saturating_sub(route.pax_carried_today);
+    }
+    for ((airline, route), pax) in ai_share {
+        world.competitors[airline].routes[route].pax_today = pax;
+    }
+}
+
+/// Books a rival's day: what it carried, earned and spent.
+pub fn settle_competitors(world: &mut World, content: &Content) {
+    for airline in world.competitors.iter_mut() {
+        if airline.bankrupt {
+            continue;
+        }
+        let mut passengers = 0;
+        let mut revenue = Money::ZERO;
+        let mut costs = Money::ZERO;
+
+        for route in airline.routes.iter_mut() {
+            let pax = route.pax_today.min(route.daily_seats());
+            let flights = route.daily_frequency * 2;
+            let leg_pax = if flights == 0 { 0 } else { pax / flights };
+
+            let Some(aircraft_type) = content.aircraft_type(&route.type_id) else {
+                continue;
+            };
+            let (Some(from), Some(to)) = (
+                content.airport(route.origin.as_str()),
+                content.airport(route.destination.as_str()),
+            ) else {
+                continue;
+            };
+
+            // The same cost functions the player's flights use, applied once
+            // per leg rather than once per simulated departure.
+            let per_leg = sim_econ::fuel_cost(
+                route.distance_km,
+                aircraft_type.fuel_per_km,
+                content.economy.fuel_price_per_litre,
+            ) + sim_econ::crew_cost(
+                route.distance_km,
+                aircraft_type.cruise_kmh,
+                content.economy.crew_cost_per_block_hour,
+            );
+            let outbound_fee =
+                sim_econ::movement_fee(aircraft_type.mtow_t, from.movement_fee_per_tonne)
+                    + sim_econ::passenger_fee(leg_pax, to.passenger_fee);
+            let inbound_fee =
+                sim_econ::movement_fee(aircraft_type.mtow_t, to.movement_fee_per_tonne)
+                    + sim_econ::passenger_fee(leg_pax, from.passenger_fee);
+            // Half the legs each way.
+            let half = (flights / 2) as f64;
+            let route_cost = Money::from_f64(
+                per_leg * flights as f64
+                    + (outbound_fee + inbound_fee) * half
+                    + aircraft_type.price * content.economy.daily_maintenance_rate,
+            );
+            let route_revenue = route.price * pax as i64;
+
+            route.window_passengers += pax;
+            route.window_seats += route.daily_seats();
+            route.window_profit += route_revenue - route_cost;
+            route.pax_today = 0;
+
+            passengers += pax;
+            revenue += route_revenue;
+            costs += route_cost;
+        }
+
+        airline.passengers_yesterday = passengers;
+        airline.revenue_yesterday = revenue;
+        airline.cash += revenue - costs;
+
+        // Reputation drifts with how full the airline flew, exactly as the
+        // player's does.
+        let seats: u32 = airline.routes.iter().map(|r| r.daily_seats()).sum();
+        let load = if seats == 0 {
+            0.0
+        } else {
+            passengers as f32 / seats as f32
+        };
+        let target = (load * 100.0).clamp(20.0, 95.0);
+        airline.reputation += (target - airline.reputation) * 0.02;
+
+        if airline.cash.is_negative() {
+            airline.bankrupt = true;
+            airline.routes.clear();
+        }
+    }
+}
+
+/// Runs the strategy review for whichever rivals are due today.
+pub fn review_competitors(world: &mut World, content: &Content) {
+    let day = world.time.day();
+    let reference = |distance_km: f32| sim_econ::reference_fare(distance_km, &content.economy);
+
+    for index in 0..world.competitors.len() {
+        // Staggered: airline 0 reviews on day 0, 7, 14; airline 1 on 1, 8, 15.
+        if day % REVIEW_INTERVAL_DAYS != (index as u32) % REVIEW_INTERVAL_DAYS {
+            continue;
+        }
+        if world.competitors[index].bankrupt {
+            continue;
+        }
+
+        let reports = route_reports(&world.competitors[index], day);
+        let (options, plans) = market_options(world, content, index);
+        let situation = Situation {
+            personality: world.competitors[index].personality,
+            cash: world.competitors[index].cash.units(),
+            reserve: CASH_RESERVE,
+            max_routes: MAX_AI_ROUTES,
+            route_count: world.competitors[index].routes.len(),
+        };
+
+        let decisions = sim_ai::decide(situation, &reports, &options, &reference);
+        apply_decisions(world, content, index, &decisions, &plans, day);
+
+        // The review window closes here, whatever happened.
+        for route in world.competitors[index].routes.iter_mut() {
+            route.window_profit = Money::ZERO;
+            route.window_passengers = 0;
+            route.window_seats = 0;
+        }
+    }
+}
+
+fn route_reports(airline: &Competitor, day: u32) -> Vec<RouteReport> {
+    airline
+        .routes
+        .iter()
+        .enumerate()
+        .map(|(index, route)| RouteReport {
+            index,
+            distance_km: route.distance_km,
+            price: route.price.units(),
+            load_factor: if route.window_seats == 0 {
+                0.0
+            } else {
+                route.window_passengers as f32 / route.window_seats as f32
+            },
+            profit: route.window_profit.units(),
+            age_days: day.saturating_sub(route.opened_day),
+            touches_base: route.origin == airline.base || route.destination == airline.base,
+        })
+        .collect()
+}
+
+/// What opening a candidate would actually mean: which airport, which
+/// aircraft, how often. Carried beside the score so nothing has to be
+/// reconstructed from a distance afterwards.
+#[derive(Debug, Clone)]
+pub struct RoutePlan {
+    pub origin: AirportId,
+    pub destination: AirportId,
+    pub type_id: String,
+    pub seats: u32,
+    pub daily_frequency: u32,
+    pub distance_km: f32,
+}
+
+/// How many round trips a day one aircraft can actually fly this route.
+///
+/// Without this a rival would fly two round trips on a 4 500 km sector -
+/// 18 000 km in a day, which no aircraft does - and long routes would look
+/// several times more profitable than they are. The player is held to the same
+/// physics by the clock; rivals need it stated, because they are settled once
+/// a day rather than flown.
+fn achievable_frequency(
+    distance_km: f32,
+    cruise_kmh: f32,
+    turnaround_min: u32,
+    wanted: u32,
+) -> u32 {
+    let leg = sim_ops::leg_minutes(distance_km, cruise_kmh);
+    let round_trip = 2 * (leg + turnaround_min);
+    if round_trip == 0 {
+        return wanted;
+    }
+    (crate::time::MINUTES_PER_DAY / round_trip).min(wanted)
+}
+
+/// Candidate city pairs for one rival: everything reachable from its base that
+/// it does not already fly.
+fn market_options(
+    world: &World,
+    content: &Content,
+    index: usize,
+) -> (Vec<MarketOption>, Vec<RoutePlan>) {
+    let airline = &world.competitors[index];
+    let Some(base) = content.airport(airline.base.as_str()) else {
+        return (Vec::new(), Vec::new());
+    };
+    let date = world.date();
+
+    // Who is already on each pair, and what they charge. The count discounts
+    // the opportunity; the fare is what makes an over-priced pair worth
+    // entering at all.
+    let market_on = |a: AirportId, b: AirportId| -> (u32, Option<f64>) {
+        let key = pair_key(a, b);
+        let mut count = 0u32;
+        let mut total = 0.0;
+        for (_, route) in world.routes.iter() {
+            if route.active && pair_key(route.origin, route.destination) == key {
+                count += 1;
+                total += route.price.units();
+            }
+        }
+        for (other, rival) in world.competitors.iter().enumerate() {
+            if other == index {
+                continue;
+            }
+            for route in &rival.routes {
+                if pair_key(route.origin, route.destination) == key {
+                    count += 1;
+                    total += route.price.units();
+                }
+            }
+        }
+        if count == 0 {
+            (0, None)
+        } else {
+            (count, Some(total / count as f64))
+        }
+    };
+
+    // Airlines grow by building second hubs, not only by radiating from one
+    // airport. Without this a rival can never contest a pair unless it happens
+    // to be based at one end of it - so a player operating out of an airport
+    // no competitor calls home is never challenged at all.
+    let mut origins = vec![airline.base];
+    let mut by_traffic: Vec<&AiRoute> = airline.routes.iter().collect();
+    by_traffic.sort_by_key(|route| std::cmp::Reverse(route.daily_seats()));
+    for route in by_traffic {
+        for end in [route.origin, route.destination] {
+            if origins.len() < MAX_ORIGINS && !origins.contains(&end) {
+                origins.push(end);
+            }
+        }
+    }
+
+    let mut options = Vec::new();
+    let mut plans = Vec::new();
+    for from_id in origins {
+        let Some(from) = content.airport(from_id.as_str()) else {
+            continue;
+        };
+        for destination in content.airports() {
+            if destination.code == from.code {
+                continue;
+            }
+            let to = AirportId::new(&destination.code);
+            if airline
+                .routes
+                .iter()
+                .any(|r| pair_key(r.origin, r.destination) == pair_key(from_id, to))
+            {
+                continue;
+            }
+
+            let distance = distance_km(from, destination);
+            let runway = from.runway_m.min(destination.runway_m);
+            let demand = sim_econ::base_daily_demand(
+                from,
+                destination,
+                distance,
+                &content.economy,
+                date.weekday(),
+                date.month,
+            );
+            let (rivals, charged) = market_on(from_id, to);
+            let fare = sim_econ::reference_fare(distance, &content.economy);
+
+            // Size the aircraft to the market rather than to the price list. The
+            // cheapest type that can reach a city is a 70-seat regional jet, and
+            // flying one into a market that wants 300 seats a day is how an
+            // airline concludes that busy short routes are not worth having.
+            let mut best: Option<(f64, MarketOption, RoutePlan)> = None;
+            for aircraft_type in content.aircraft_types() {
+                if aircraft_type.range_km < distance || aircraft_type.min_runway_m > runway {
+                    continue;
+                }
+                const WANTED_FREQUENCY: u32 = 2;
+                let frequency = achievable_frequency(
+                    distance,
+                    aircraft_type.cruise_kmh,
+                    aircraft_type.turnaround_min,
+                    WANTED_FREQUENCY,
+                );
+                // A sector too long for even one round trip a day would need a
+                // second aircraft; rivals do not do that yet, so they pass.
+                if frequency == 0 {
+                    continue;
+                }
+
+                let flights = frequency * 2;
+                let daily_seats = aircraft_type.seats * flights;
+                let per_leg =
+                    sim_econ::fuel_cost(
+                        distance,
+                        aircraft_type.fuel_per_km,
+                        content.economy.fuel_price_per_litre,
+                    ) + sim_econ::crew_cost(
+                        distance,
+                        aircraft_type.cruise_kmh,
+                        content.economy.crew_cost_per_block_hour,
+                    ) + sim_econ::movement_fee(aircraft_type.mtow_t, from.movement_fee_per_tonne);
+                // Passenger charges are part of what a route costs to run. Leaving
+                // them out made every candidate look better than it was, and the
+                // busiest airports best of all.
+                let expected_passengers = demand.min(daily_seats as f64);
+                let daily_cost = per_leg * flights as f64
+                    + sim_econ::passenger_fee(
+                        expected_passengers as u32,
+                        destination.passenger_fee,
+                    )
+                    + aircraft_type.price * content.economy.daily_maintenance_rate;
+
+                let candidate = MarketOption {
+                    index: options.len(),
+                    distance_km: distance,
+                    demand,
+                    incumbents: rivals,
+                    incumbent_price: charged,
+                    touches_base: from_id == airline.base || to == airline.base,
+                    daily_cost,
+                    capex: aircraft_type.price,
+                    daily_seats,
+                };
+                let score = sim_ai::opportunity_score(airline.personality, &candidate, fare);
+                if best
+                    .as_ref()
+                    .map_or(true, |(current, _, _)| score > *current)
+                {
+                    best = Some((
+                        score,
+                        candidate,
+                        RoutePlan {
+                            origin: from_id,
+                            destination: to,
+                            type_id: aircraft_type.id.clone(),
+                            seats: aircraft_type.seats,
+                            daily_frequency: frequency,
+                            distance_km: distance,
+                        },
+                    ));
+                }
+            }
+
+            if let Some((_, option, plan)) = best {
+                options.push(option);
+                plans.push(plan);
+            }
+        }
+    }
+    (options, plans)
+}
+
+fn apply_decisions(
+    world: &mut World,
+    content: &Content,
+    index: usize,
+    decisions: &[Decision],
+    plans: &[RoutePlan],
+    day: u32,
+) {
+    // Closures are applied back to front so earlier indices stay valid.
+    let mut closing: Vec<usize> = decisions
+        .iter()
+        .filter_map(|d| match d {
+            Decision::Close { route } => Some(*route),
+            _ => None,
+        })
+        .collect();
+    closing.sort_unstable();
+    closing.dedup();
+
+    for &route in closing.iter().rev() {
+        let airline = &mut world.competitors[index];
+        if route >= airline.routes.len() {
+            continue;
+        }
+        let removed = airline.routes.remove(route);
+        if let Some(aircraft_type) = content.aircraft_type(&removed.type_id) {
+            airline.cash += Money::from_f64(aircraft_type.price * CLOSURE_RECOVERY);
+        }
+    }
+
+    for decision in decisions {
+        match decision {
+            Decision::Reprice { route, price } => {
+                if closing.contains(route) {
+                    continue;
+                }
+                // Indices shift when routes close, so a reprice aimed past the
+                // end is dropped rather than applied to the wrong route.
+                let shift = closing.iter().filter(|closed| *closed < route).count();
+                let target = route.saturating_sub(shift);
+                if let Some(entry) = world.competitors[index].routes.get_mut(target) {
+                    entry.price = Money::from_f64(*price);
+                }
+            }
+            Decision::Open { option } => {
+                let Some(plan) = plans.get(*option) else {
+                    continue;
+                };
+                open_ai_route(world, content, index, plan, day);
+            }
+            Decision::Close { .. } => {}
+        }
+    }
+}
+
+fn open_ai_route(world: &mut World, content: &Content, index: usize, plan: &RoutePlan, day: u32) {
+    let Some(aircraft_type) = content.aircraft_type(&plan.type_id) else {
+        return;
+    };
+    let price = sim_ai::target_price(
+        world.competitors[index].personality,
+        sim_econ::reference_fare(plan.distance_km, &content.economy),
+        0.7,
+    );
+
+    let airline = &mut world.competitors[index];
+    airline.cash -= Money::from_f64(aircraft_type.price);
+    airline.routes.push(AiRoute {
+        origin: plan.origin,
+        destination: plan.destination,
+        distance_km: plan.distance_km,
+        price: Money::from_f64(price),
+        type_id: plan.type_id.clone(),
+        seats: plan.seats,
+        daily_frequency: plan.daily_frequency,
+        opened_day: day,
+        pax_today: 0,
+        window_profit: Money::ZERO,
+        window_passengers: 0,
+        window_seats: 0,
+    });
+}
+
+/// How many routes a rival starts the campaign already flying.
+const INITIAL_ROUTES: usize = 3;
+
+/// Gives every rival the network an established airline would already have.
+///
+/// Without this they start empty, and the cautious profiles never open
+/// anything at all: their required margin is measured against routes that do
+/// not exist yet. Seeding uses the same scoring the reviews use, just without
+/// the threshold - so a rival's starting network is the one it would have
+/// built, only sooner.
+pub fn build_initial_networks(world: &mut World, content: &Content) {
+    for index in 0..world.competitors.len() {
+        for _ in 0..INITIAL_ROUTES {
+            let (options, plans) = market_options(world, content, index);
+            let spendable = world.competitors[index].cash.units() - CASH_RESERVE;
+            let personality = world.competitors[index].personality;
+            let reference =
+                |distance_km: f32| sim_econ::reference_fare(distance_km, &content.economy);
+
+            let best = options
+                .iter()
+                .filter(|option| option.capex <= spendable)
+                .map(|option| {
+                    (
+                        sim_ai::opportunity_score(
+                            personality,
+                            option,
+                            reference(option.distance_km),
+                        ),
+                        option,
+                    )
+                })
+                .filter(|(score, _)| *score > 0.0)
+                .max_by(|a, b| a.0.total_cmp(&b.0));
+
+            let Some((_, option)) = best else { break };
+            let Some(plan) = plans.get(option.index) else {
+                break;
+            };
+            open_ai_route(world, content, index, plan, 0);
+        }
+    }
+}
+
+/// Builds the rivals a campaign starts with, before their networks are seeded.
+pub fn seed_competitors(content: &Content) -> Vec<Competitor> {
+    content
+        .competitors
+        .iter()
+        .filter_map(|seed| {
+            let personality = Personality::parse(&seed.personality)?;
+            Some(Competitor {
+                name: seed.name.clone(),
+                personality,
+                base: AirportId::new(&seed.base),
+                reputation: seed.reputation,
+                cash: Money::from_f64(seed.cash),
+                routes: Vec::new(),
+                passengers_yesterday: 0,
+                revenue_yesterday: Money::ZERO,
+                bankrupt: false,
+            })
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::command::Command;
+    use crate::sim::{new_campaign, Sim};
+    use crate::time::Date;
+
+    fn campaign() -> Sim {
+        new_campaign(
+            "Market Air",
+            "EDDF",
+            Date {
+                year: 2000,
+                month: 6,
+                day: 1,
+            },
+            77,
+            Content::embedded().unwrap(),
+        )
+        .expect("campaign starts")
+    }
+
+    /// Opens EDDF-EDDH with one aircraft and returns the passengers the player
+    /// carried on the day that follows.
+    fn flown_day(sim: &mut Sim) -> u32 {
+        sim.apply(Command::SkipDay);
+        sim.world().history.last().expect("a closed day").passengers
+    }
+
+    fn player_on_eddh(sim: &mut Sim, price: f64) {
+        sim.apply(Command::OpenRoute {
+            origin: "EDDF".into(),
+            destination: "EDDH".into(),
+            price,
+            daily_frequency: 4,
+        });
+        let snap = sim.snapshot();
+        // The whole fleet, so the route has more seats than its share of the
+        // demand. A capacity-constrained route fills either way and would hide
+        // exactly the effect these tests are looking for.
+        for aircraft in &snap.aircraft {
+            sim.apply(Command::AssignAircraft {
+                aircraft_id: aircraft.id.clone(),
+                route_id: snap.routes[0].id.clone(),
+            });
+        }
+    }
+
+    fn rival_on_eddh(sim: &mut Sim, price: f64) {
+        sim.world_mut().competitors[0].routes.push(AiRoute {
+            origin: AirportId::new("EDDF"),
+            destination: AirportId::new("EDDH"),
+            distance_km: 412.0,
+            price: Money::from_f64(price),
+            type_id: "nb-150".into(),
+            seats: 150,
+            daily_frequency: 4,
+            opened_day: 0,
+            pax_today: 0,
+            window_profit: Money::ZERO,
+            window_passengers: 0,
+            window_seats: 0,
+        });
+    }
+
+    #[test]
+    fn a_campaign_starts_with_rivals_already_flying() {
+        let sim = campaign();
+        let world = sim.world();
+        assert!(world.competitors.len() >= 4, "rivals should exist");
+        assert!(
+            world.competitors.iter().all(|c| !c.routes.is_empty()),
+            "every rival should start with a network"
+        );
+    }
+
+    /// The point of the whole module: a rival on the same city pair takes
+    /// passengers from the player through the demand model, not through a
+    /// penalty bolted on afterwards.
+    #[test]
+    fn a_rival_on_the_same_pair_takes_passengers() {
+        let mut alone = campaign();
+        player_on_eddh(&mut alone, 95.0);
+        let uncontested = flown_day(&mut alone);
+
+        let mut contested = campaign();
+        // The rival goes on the pair first; assigning the aircraft then
+        // allocates the day with both offers present.
+        rival_on_eddh(&mut contested, 95.0);
+        player_on_eddh(&mut contested, 95.0);
+        let with_rival = flown_day(&mut contested);
+
+        assert!(uncontested > 0, "the uncontested day should carry someone");
+        assert!(
+            with_rival < uncontested,
+            "a rival on the pair should cost the player passengers: {with_rival} vs {uncontested}"
+        );
+    }
+
+    /// Undercutting has to work in the player's favour too, or the price
+    /// controls on the route screen mean nothing.
+    #[test]
+    fn undercutting_a_rival_wins_passengers_back() {
+        let build = |player_price: f64| {
+            let mut sim = campaign();
+            rival_on_eddh(&mut sim, 95.0);
+            player_on_eddh(&mut sim, player_price);
+            sim
+        };
+
+        let mut dear = build(130.0);
+        let mut cheap = build(70.0);
+        assert!(
+            flown_day(&mut cheap) > flown_day(&mut dear),
+            "the cheaper offer should carry more people"
+        );
+    }
+
+    #[test]
+    fn a_bankrupt_rival_stops_flying() {
+        let mut sim = campaign();
+        // Far enough under that no plausible day of trading climbs back out.
+        sim.world_mut().competitors[0].cash = Money::from_units(-500_000_000);
+        sim.apply(Command::SkipDay);
+        let rival = &sim.world().competitors[0];
+        assert!(rival.bankrupt);
+        assert!(rival.routes.is_empty(), "a bankrupt airline stops flying");
+    }
+
+    #[test]
+    fn rivals_only_fly_pairs_their_aircraft_can_reach() {
+        let mut sim = campaign();
+        for _ in 0..120 {
+            sim.apply(Command::SkipDay);
+        }
+        let content = Content::embedded().unwrap();
+        for airline in &sim.world().competitors {
+            for route in &airline.routes {
+                let aircraft = content
+                    .aircraft_type(&route.type_id)
+                    .expect("route uses a known type");
+                assert!(
+                    aircraft.range_km >= route.distance_km,
+                    "{} flies {} km with a {} km aircraft",
+                    airline.name,
+                    route.distance_km,
+                    aircraft.range_km
+                );
+                let legs = sim_ops::leg_minutes(route.distance_km, aircraft.cruise_kmh);
+                let day = 2 * route.daily_frequency * (legs + aircraft.turnaround_min);
+                assert!(
+                    day <= crate::time::MINUTES_PER_DAY,
+                    "{} schedules {} minutes of flying a day on one aircraft",
+                    airline.name,
+                    day
+                );
+            }
+        }
+    }
+}

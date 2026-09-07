@@ -12,6 +12,7 @@ pub mod command;
 pub mod event;
 pub mod finance;
 pub mod ids;
+pub mod market;
 pub mod money;
 pub mod rng;
 pub mod save;

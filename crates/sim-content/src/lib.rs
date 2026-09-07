@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 const EMBEDDED_AIRPORTS: &str = include_str!("../../../content/airports.json");
 const EMBEDDED_AIRCRAFT_TYPES: &str = include_str!("../../../content/aircraft_types.json");
 const EMBEDDED_ECONOMY: &str = include_str!("../../../content/economy.json");
+const EMBEDDED_COMPETITORS: &str = include_str!("../../../content/competitors.json");
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Airport {
@@ -52,6 +53,22 @@ pub struct AircraftType {
     pub available_until: i32,
 }
 
+/// A rival airline as the content pack describes it. Its network is not
+/// authored — it builds one from its base using the same decision rules it
+/// uses for the rest of the campaign, so a modded competitor behaves like a
+/// shipped one.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CompetitorSeed {
+    pub name: String,
+    /// Must name a variant of `sim_ai::Personality`.
+    pub personality: String,
+    /// Home airport code.
+    pub base: String,
+    pub cash: f64,
+    /// 0..=100.
+    pub reputation: f32,
+}
+
 /// Tunable numbers the economy model reads. Kept out of the code so balancing
 /// is a data change reviewed on its own.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -69,9 +86,16 @@ pub struct EconomyParams {
     pub weekday_profile: [f64; 7],
     /// Multiplier per month, January first.
     pub month_profile: [f64; 12],
-    /// Reference fare in currency units per 1000 km that yields ~70 % load at
-    /// neutral reputation. The demand model measures prices against this.
-    pub reference_fare_per_1000km: f64,
+    /// The fare curve: `base + rate * km^exponent`.
+    ///
+    /// Deliberately not a straight line per 1000 km. Real yield per kilometre
+    /// falls steeply with distance - a 5000 km ticket is nowhere near five
+    /// times a 1000 km one - and a linear curve makes long routes look several
+    /// times more profitable than they are, which is exactly how an airline
+    /// ends up flying nothing but long-haul.
+    pub reference_fare_base: f64,
+    pub reference_fare_rate: f64,
+    pub reference_fare_exponent: f64,
     /// Daily maintenance cost per aircraft as a share of its list price.
     pub daily_maintenance_rate: f64,
 }
@@ -93,6 +117,7 @@ pub struct Content {
     airports: BTreeMap<String, Airport>,
     aircraft_types: BTreeMap<String, AircraftType>,
     pub economy: EconomyParams,
+    pub competitors: Vec<CompetitorSeed>,
 }
 
 impl Content {
@@ -114,13 +139,19 @@ impl Content {
                 file: "economy.json",
                 source,
             })?;
-        Self::assemble(airports, aircraft_types, economy)
+        let competitors: Vec<CompetitorSeed> =
+            serde_json::from_str(EMBEDDED_COMPETITORS).map_err(|source| ContentError::Parse {
+                file: "competitors.json",
+                source,
+            })?;
+        Self::assemble(airports, aircraft_types, economy, competitors)
     }
 
     pub fn assemble(
         airports: Vec<Airport>,
         aircraft_types: Vec<AircraftType>,
         economy: EconomyParams,
+        competitors: Vec<CompetitorSeed>,
     ) -> Result<Self, ContentError> {
         if airports.is_empty() {
             return Err(ContentError::Invalid("no airports".into()));
@@ -141,13 +172,26 @@ impl Content {
                 )));
             }
         }
+        let airports: BTreeMap<String, Airport> =
+            airports.into_iter().map(|a| (a.code.clone(), a)).collect();
+        // A competitor based at an airport that does not exist would silently
+        // never fly. Fail the pack instead of shipping a ghost airline.
+        for competitor in &competitors {
+            if !airports.contains_key(&competitor.base) {
+                return Err(ContentError::Invalid(format!(
+                    "competitor '{}' is based at unknown airport '{}'",
+                    competitor.name, competitor.base
+                )));
+            }
+        }
         Ok(Self {
-            airports: airports.into_iter().map(|a| (a.code.clone(), a)).collect(),
+            airports,
             aircraft_types: aircraft_types
                 .into_iter()
                 .map(|t| (t.id.clone(), t))
                 .collect(),
             economy,
+            competitors,
         })
     }
 
@@ -192,6 +236,25 @@ mod tests {
         let content = Content::embedded().expect("embedded content is valid");
         assert!(content.airports().count() >= 10);
         assert!(content.aircraft_types().count() >= 3);
+        assert!(content.competitors.len() >= 4);
+    }
+
+    #[test]
+    fn a_competitor_at_an_unknown_airport_is_rejected() {
+        let good = Content::embedded().unwrap();
+        let airports: Vec<Airport> = good.airports().cloned().collect();
+        let types: Vec<AircraftType> = good.aircraft_types().cloned().collect();
+        let bad = vec![CompetitorSeed {
+            name: "Nowhere Air".into(),
+            personality: "LowCost".into(),
+            base: "ZZZZ".into(),
+            cash: 1.0,
+            reputation: 50.0,
+        }];
+        assert!(matches!(
+            Content::assemble(airports, types, good.economy.clone(), bad),
+            Err(ContentError::Invalid(_))
+        ));
     }
 
     #[test]

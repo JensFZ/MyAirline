@@ -26,6 +26,17 @@ pub struct Offer {
     pub frequency: u32,
 }
 
+/// What a ticket on this route is worth at market rates.
+///
+/// Everything that reasons about price goes through here: the demand model
+/// measures fares against it, and the competitors aim at a multiple of it. One
+/// definition, so a change to the curve moves the whole economy together.
+pub fn reference_fare(distance_km: f32, params: &EconomyParams) -> f64 {
+    params.reference_fare_base
+        + params.reference_fare_rate
+            * (distance_km.max(50.0) as f64).powf(params.reference_fare_exponent)
+}
+
 /// Untapped daily travel demand between two cities, before anyone's offer is
 /// taken into account.
 pub fn base_daily_demand(
@@ -69,7 +80,7 @@ pub fn allocate_passengers(
         return vec![0; offers.len()];
     }
 
-    let reference_fare = params.reference_fare_per_1000km * (distance_km as f64 / 1000.0).max(0.15);
+    let reference_fare = reference_fare(distance_km, params);
     let mut captured = vec![0.0f64; offers.len()];
 
     for segment in SEGMENTS {
@@ -231,7 +242,7 @@ mod tests {
         let distance = 412.0; // Frankfurt to Hamburg
         let seats = 70;
         let passengers = (seats as f32 * 0.85) as u32;
-        let fare = params.reference_fare_per_1000km * (distance as f64 / 1000.0) * 1.25;
+        let fare = reference_fare(distance, &params) * 1.25;
 
         let revenue = passengers as f64 * fare;
         let operating = movement_fee(38.0, 22.0)
@@ -307,7 +318,7 @@ mod tests {
     fn the_reference_fare_captures_most_of_the_market() {
         let p = params();
         let distance = 800.0;
-        let fare = p.reference_fare_per_1000km * (distance as f64 / 1000.0);
+        let fare = reference_fare(distance, &p);
         let demand = 1_000.0;
         let pax = allocate_passengers(
             demand,
@@ -332,15 +343,17 @@ mod tests {
     #[test]
     fn frequency_beats_a_single_big_flight() {
         let p = params();
+        // Seats are deliberately not the constraint here: if both offers fill,
+        // the comparison measures the cap rather than the frequency.
         let one_big = Offer {
             price: 120.0,
-            seats: 300,
+            seats: u32::MAX,
             reputation: 50.0,
             frequency: 1,
         };
         let three_small = Offer {
             price: 120.0,
-            seats: 300,
+            seats: u32::MAX,
             reputation: 50.0,
             frequency: 3,
         };

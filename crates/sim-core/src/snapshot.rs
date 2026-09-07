@@ -24,6 +24,27 @@ pub struct Snapshot {
     pub today: LedgerView,
     pub aircraft: Vec<AircraftView>,
     pub routes: Vec<RouteView>,
+    /// The rivals, with yesterday's share of the market. Small enough to ride
+    /// along with every snapshot - eight airlines, not eight hundred - and the
+    /// player has no way to feel competition that is invisible.
+    pub competitors: Vec<CompetitorView>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct CompetitorView {
+    pub name: String,
+    /// One of the `sim_ai::Personality` variants.
+    pub personality: String,
+    pub base: String,
+    pub reputation: f32,
+    pub routes: u32,
+    pub passengers_yesterday: u32,
+    /// 0..=1 of yesterday's passengers across every airline, the player
+    /// included.
+    pub market_share: f32,
+    pub bankrupt: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -75,6 +96,11 @@ pub struct RouteView {
     pub daily_frequency: u32,
     pub active: bool,
     pub assigned_aircraft: u32,
+    /// Rival airlines flying the same city pair. The single most actionable
+    /// number on the route list once competitors exist.
+    pub competing_offers: u32,
+    /// What those rivals charge on average, if any are there.
+    pub competing_price: Option<f64>,
 }
 
 impl Snapshot {
@@ -146,6 +172,32 @@ impl Snapshot {
                     }
                 })
                 .collect(),
+            competitors: {
+                let total: u32 = world.history.last().map(|d| d.passengers).unwrap_or(0)
+                    + world
+                        .competitors
+                        .iter()
+                        .map(|c| c.passengers_yesterday)
+                        .sum::<u32>();
+                world
+                    .competitors
+                    .iter()
+                    .map(|c| CompetitorView {
+                        name: c.name.clone(),
+                        personality: c.personality.label().to_string(),
+                        base: c.base.to_string(),
+                        reputation: c.reputation,
+                        routes: c.routes.len() as u32,
+                        passengers_yesterday: c.passengers_yesterday,
+                        market_share: if total == 0 {
+                            0.0
+                        } else {
+                            c.passengers_yesterday as f32 / total as f32
+                        },
+                        bankrupt: c.bankrupt,
+                    })
+                    .collect()
+            },
             routes: world
                 .routes
                 .iter()
@@ -158,8 +210,36 @@ impl Snapshot {
                     daily_frequency: route.daily_frequency,
                     active: route.active,
                     assigned_aircraft: world.aircraft_on_route(id).count() as u32,
+                    competing_offers: rivals_on(world, route.origin, route.destination).0,
+                    competing_price: rivals_on(world, route.origin, route.destination).1,
                 })
                 .collect(),
         }
+    }
+}
+
+/// How many rivals fly a city pair, and what they charge on average.
+fn rivals_on(
+    world: &World,
+    origin: crate::ids::AirportId,
+    destination: crate::ids::AirportId,
+) -> (u32, Option<f64>) {
+    let matches = |a: crate::ids::AirportId, b: crate::ids::AirportId| {
+        (a == origin && b == destination) || (a == destination && b == origin)
+    };
+    let mut count = 0u32;
+    let mut total = 0.0;
+    for airline in &world.competitors {
+        for route in &airline.routes {
+            if matches(route.origin, route.destination) {
+                count += 1;
+                total += route.price.units();
+            }
+        }
+    }
+    if count == 0 {
+        (0, None)
+    } else {
+        (count, Some(total / count as f64))
     }
 }

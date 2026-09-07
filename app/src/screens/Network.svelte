@@ -41,6 +41,7 @@
     { key: 'price', label: 'Preis', width: '100px', align: 'right', priority: 'primary', compare: (a, b) => a.price - b.price, tooltip: 'Economy-Tarif. Der Nachfragemodell-Referenzpreis liegt bei rund 118 pro 1000 km.' },
     { key: 'frequency', label: 'Frequenz', width: '100px', align: 'right', priority: 'secondary', compare: (a, b) => a.dailyFrequency - b.dailyFrequency, tooltip: 'Umläufe pro Tag und Flugzeug. Höhere Frequenz zieht besonders Geschäftsreisende an.' },
     { key: 'aircraft', label: 'Flugzeuge', width: '110px', align: 'right', priority: 'primary', compare: (a, b) => a.assignedAircraft - b.assignedAircraft },
+    { key: 'rivals', label: 'Konkurrenz', width: '150px', priority: 'primary', compare: (a, b) => a.competingOffers - b.competingOffers, tooltip: 'Andere Airlines auf derselben Städteverbindung und ihr Durchschnittspreis. Sie teilen sich dieselbe Nachfrage mit dir.' },
     { key: 'state', label: 'Status', width: 'minmax(90px, 1fr)', priority: 'detail' },
   ];
 
@@ -114,6 +115,20 @@
             <span class="num">{row.dailyFrequency}×</span>
           {:else if column.key === 'aircraft'}
             <StatChip value={row.assignedAircraft} tone={row.assignedAircraft === 0 ? 'bad' : 'good'} />
+          {:else if column.key === 'rivals'}
+            {#if row.competingOffers === 0}
+              <span class="dim">allein</span>
+            {:else}
+              <StatChip
+                value={row.competingOffers}
+                tone={row.competingOffers >= 2 ? 'bad' : 'poor'}
+              />
+              {#if row.competingPrice !== null}
+                <span class="num dim" class:undercut={row.competingPrice < row.price}>
+                  ø {money(row.competingPrice)}
+                </span>
+              {/if}
+            {/if}
           {:else if column.key === 'state'}
             {row.active ? 'Aktiv' : 'Ruht'}
           {/if}
@@ -165,6 +180,23 @@
         {selected.assignedAircraft} Flugzeug(e) zugewiesen — geplant sind
         {selected.dailyFrequency * 2 * selected.assignedAircraft} Flüge pro Tag.
       </p>
+
+      <h4>Wettbewerb</h4>
+      {#if selected.competingOffers === 0}
+        <p class="dim">Kein anderer Anbieter auf dieser Verbindung.</p>
+      {:else}
+        <p>
+          {selected.competingOffers} weitere Airline(s) auf dieser Städteverbindung.
+          {#if selected.competingPrice !== null}
+            Durchschnittspreis <b class="num">{money(selected.competingPrice)}</b> —
+            {#if selected.competingPrice < selected.price}
+              du bist teurer.
+            {:else}
+              du bist günstiger.
+            {/if}
+          {/if}
+        </p>
+      {/if}
 
       <button
         class="danger"
@@ -275,5 +307,19 @@
   .dim {
     color: var(--fg-muted);
     font-size: var(--text-sm);
+  }
+
+  .undercut {
+    color: var(--money-negative);
+  }
+
+  h4 {
+    margin: var(--space-5) 0 var(--space-3);
+    font-size: var(--text-sm);
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--fg-muted);
+    border-bottom: 1px solid var(--line);
+    padding-bottom: var(--space-2);
   }
 </style>

@@ -136,6 +136,55 @@ impl DayLedger {
     }
 }
 
+/// One route flown by a rival airline.
+///
+/// Capacity rather than aircraft: a rival's fleet is a number of seats a day,
+/// not entities moving on the map. It still pays real fuel, crew and airport
+/// charges, computed with the same functions the player's flights use.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AiRoute {
+    pub origin: AirportId,
+    pub destination: AirportId,
+    pub distance_km: f32,
+    pub price: Money,
+    /// Key into the aircraft type table; drives seats, cost and weight.
+    pub type_id: String,
+    pub seats: u32,
+    /// Round trips a day.
+    pub daily_frequency: u32,
+    pub opened_day: u32,
+    /// Passengers allocated to this route today.
+    pub pax_today: u32,
+    // --- rolling totals since the last strategy review ---
+    pub window_profit: Money,
+    pub window_passengers: u32,
+    pub window_seats: u32,
+}
+
+impl AiRoute {
+    /// Seats offered across the day, both directions.
+    pub fn daily_seats(&self) -> u32 {
+        self.seats * self.daily_frequency * 2
+    }
+}
+
+/// A rival airline.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Competitor {
+    pub name: String,
+    pub personality: sim_ai::Personality,
+    pub base: AirportId,
+    /// 0..=100, moves with load factor exactly as the player's does.
+    pub reputation: f32,
+    pub cash: Money,
+    pub routes: Vec<AiRoute>,
+    /// Yesterday's traffic, for the market share the player sees.
+    pub passengers_yesterday: u32,
+    pub revenue_yesterday: Money,
+    /// A bankrupt airline keeps its name and its record but stops flying.
+    pub bankrupt: bool,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct World {
     pub time: SimTime,
@@ -144,6 +193,7 @@ pub struct World {
     pub aircraft: SlotMap<AircraftId, Aircraft>,
     pub routes: SlotMap<RouteId, Route>,
     pub rngs: Rngs,
+    pub competitors: Vec<Competitor>,
     /// Accumulates during the current day, reset at midnight.
     pub today: DayLedger,
     /// Kept for the UI's trend charts; trimmed to the last two years.
@@ -164,6 +214,7 @@ impl World {
             aircraft: SlotMap::with_key(),
             routes: SlotMap::with_key(),
             rngs: Rngs::new(seed),
+            competitors: Vec::new(),
             today: DayLedger::default(),
             history: Vec::new(),
         }

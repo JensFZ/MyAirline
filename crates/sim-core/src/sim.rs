@@ -15,7 +15,6 @@ use crate::snapshot::Snapshot;
 use crate::time::Date;
 use crate::world::{Aircraft, AircraftStatus, DayLedger, Route, World};
 use sim_content::{distance_km, Content};
-use sim_econ::Offer;
 use sim_ops::LegBlocker;
 
 /// Aircraft only depart within this window. Without it, a fleet would fly
@@ -43,6 +42,14 @@ impl Sim {
 
     pub fn world(&self) -> &World {
         &self.world
+    }
+
+    /// Mutable access to the world, for tests and tools that need to arrange a
+    /// situation the command set cannot reach - putting a rival on a specific
+    /// city pair, for instance. Not used by the game itself.
+    #[doc(hidden)]
+    pub fn world_mut(&mut self) -> &mut World {
+        &mut self.world
     }
 
     pub fn content(&self) -> &Content {
@@ -103,7 +110,7 @@ impl Sim {
                 }
                 let id = self.route_id(&route_id)?;
                 self.world.routes[id].price = Money::from_f64(price);
-                self.plan_route_day(id);
+                self.replan_market();
                 Ok(())
             }
             Command::SetRouteFrequency {
@@ -117,7 +124,7 @@ impl Sim {
                 }
                 let id = self.route_id(&route_id)?;
                 self.world.routes[id].daily_frequency = daily_frequency;
-                self.plan_route_day(id);
+                self.replan_market();
                 Ok(())
             }
             Command::BuyAircraft { type_id } => self.buy_aircraft(&type_id),
@@ -154,14 +161,14 @@ impl Sim {
                 // The route's schedule depends on how many aircraft serve it,
                 // so it has to be recomputed now rather than at next midnight
                 // — otherwise a route opened and staffed today flies nothing.
-                self.plan_route_day(rt_id);
+                self.replan_market();
                 Ok(())
             }
             Command::UnassignAircraft { aircraft_id } => {
                 let id = self.aircraft_id(&aircraft_id)?;
                 let previous = self.world.aircraft[id].route.take();
-                if let Some(route) = previous {
-                    self.plan_route_day(route);
+                if previous.is_some() {
+                    self.replan_market();
                 }
                 Ok(())
             }
@@ -258,8 +265,8 @@ impl Sim {
             pax_pool: 0,
             pax_carried_today: 0,
         };
-        let id = self.world.routes.insert(route);
-        self.plan_route_day(id);
+        self.world.routes.insert(route);
+        self.replan_market();
         Ok(())
     }
 
@@ -583,70 +590,24 @@ impl Sim {
 
     fn begin_day(&mut self) {
         self.world.today = DayLedger::default();
-        let ids: Vec<RouteId> = self.world.routes.keys().collect();
-        for id in ids {
-            let route = &mut self.world.routes[id];
+        for (_, route) in self.world.routes.iter_mut() {
             route.flights_today = 0;
             route.pax_carried_today = 0;
-            self.plan_route_day(id);
         }
+        // Rivals decide before the market opens, so a route opened today is
+        // contested today rather than a day late.
+        crate::market::review_competitors(&mut self.world, &self.content);
+        // One allocation across every airline on every city pair. This
+        // replaces the old per-route call: the player's share now depends on
+        // who else is flying, which is the whole point of having rivals.
+        crate::market::allocate_day(&mut self.world, &self.content);
     }
 
-    /// Recomputes today's schedule and demand for one route. Safe to call in
-    /// the middle of a day: legs already flown and passengers already carried
-    /// are subtracted, so replanning can never hand a route a second full-day
-    /// allowance.
-    fn plan_route_day(&mut self, id: RouteId) {
-        let route = &self.world.routes[id];
-        let assigned: Vec<u32> = self
-            .world
-            .aircraft_on_route(id)
-            .map(|(_, ac)| ac.seats)
-            .collect();
-        if !route.active || assigned.is_empty() {
-            let route = &mut self.world.routes[id];
-            route.departures_planned_today = 0;
-            route.pax_pool = 0;
-            return;
-        }
-
-        // One round trip is two legs, and each assigned aircraft can serve the
-        // frequency independently.
-        let planned_legs = route.daily_frequency * 2 * assigned.len() as u32;
-        let seats_offered: u32 = assigned.iter().sum::<u32>() * route.daily_frequency * 2;
-
-        let (Some(from), Some(to)) = (
-            self.content.airport(route.origin.as_str()),
-            self.content.airport(route.destination.as_str()),
-        ) else {
-            return;
-        };
-
-        let date = self.world.date();
-        let demand = sim_econ::base_daily_demand(
-            from,
-            to,
-            route.distance_km,
-            &self.content.economy,
-            date.weekday(),
-            date.month,
-        );
-        let offer = Offer {
-            price: route.price.units(),
-            seats: seats_offered,
-            reputation: self.world.airline.reputation,
-            frequency: route.daily_frequency * assigned.len() as u32,
-        };
-        let pax = sim_econ::allocate_passengers(
-            demand,
-            &[offer],
-            route.distance_km,
-            &self.content.economy,
-        )[0];
-
-        let route = &mut self.world.routes[id];
-        route.departures_planned_today = planned_legs.max(route.flights_today);
-        route.pax_pool = pax.saturating_sub(route.pax_carried_today);
+    /// Recomputes the market after anything that changes what the airline is
+    /// offering. Cheap enough to run on every command: the work is one
+    /// allocation per contested city pair, not per aircraft.
+    fn replan_market(&mut self) {
+        crate::market::allocate_day(&mut self.world, &self.content);
     }
 
     fn end_day(&mut self, events: &mut Vec<Event>) {
@@ -661,6 +622,8 @@ impl Sim {
         }
         self.world.airline.cash -= upkeep;
         self.world.today.maintenance_cost += upkeep;
+
+        crate::market::settle_competitors(&mut self.world, &self.content);
 
         // Reputation drifts toward the load factor achieved: full aircraft
         // mean the network is serving demand well.
@@ -706,12 +669,14 @@ pub fn new_campaign(
         .ok_or_else(|| Rejection::UnknownAirport {
             code: home_base.to_string(),
         })?;
-    let world = World::new(
+    let mut world = World::new(
         airline_name.to_string(),
         AirportId::new(&base.code),
         start_date,
         seed,
     );
+    world.competitors = crate::market::seed_competitors(&content);
+    crate::market::build_initial_networks(&mut world, &content);
     let mut sim = Sim::new(world, content);
     // Two regional jets: enough to open a route on day one and still leave
     // working capital, but far too little to coast on.

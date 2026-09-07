@@ -28,7 +28,7 @@
   let { game, onclose }: Props = $props();
 
   let selectedId = $state<string | null>(null);
-  let panel = $state<'network' | 'events'>('network');
+  let panel = $state<'market' | 'network' | 'events'>('market');
 
   const snap = $derived(game.snapshot);
 
@@ -111,13 +111,37 @@
   const selected = $derived(snap?.aircraft.find((a) => a.id === selectedId) ?? null);
   const airborne = $derived(aircraft.length);
 
-  /** Routes ranked by how much of the fleet they carry — the network's own
-   *  standings, standing in for the competitor table until there are rivals. */
   const standings = $derived.by(() =>
     [...(snap?.routes ?? [])]
       .sort((a, b) => b.assignedAircraft - a.assignedAircraft || b.price - a.price)
       .slice(0, 12),
   );
+
+  /** Every airline by yesterday's passengers, the player among them. This is
+   *  the standings table the reference UI puts down the right-hand side. */
+  const market = $derived.by(() => {
+    const yesterdayPlayer = snap?.today.passengers ?? 0;
+    const rivals = (snap?.competitors ?? []).map((c) => ({
+      name: c.name,
+      detail: c.bankrupt ? 'insolvent' : `${c.personality} · ${c.routes} Strecken`,
+      passengers: c.passengersYesterday,
+      share: c.marketShare,
+      player: false,
+      bankrupt: c.bankrupt,
+    }));
+    const total = rivals.reduce((sum, r) => sum + r.passengers, 0) + yesterdayPlayer;
+    return [
+      {
+        name: snap?.airlineName ?? '',
+        detail: `${snap?.routes.length ?? 0} Strecken`,
+        passengers: yesterdayPlayer,
+        share: total === 0 ? 0 : yesterdayPlayer / total,
+        player: true,
+        bankrupt: false,
+      },
+      ...rivals,
+    ].sort((a, b) => b.passengers - a.passengers);
+  });
 </script>
 
 <div class="live theme-live">
@@ -148,11 +172,27 @@
 
     <aside class="hud side">
       <div class="tabs">
+        <button class:on={panel === 'market'} onclick={() => (panel = 'market')}>Markt</button>
         <button class:on={panel === 'network'} onclick={() => (panel = 'network')}>Netz</button>
         <button class:on={panel === 'events'} onclick={() => (panel = 'events')}>Ereignisse</button>
       </div>
 
-      {#if panel === 'network'}
+      {#if panel === 'market'}
+        <ol class="standings">
+          {#each market as airline, index (airline.name)}
+            <li class:you={airline.player} class:gone={airline.bankrupt}>
+              <span class="rank num">{index + 1}</span>
+              <span class="pair">
+                {airline.name}
+                <span class="detail">{airline.detail}</span>
+              </span>
+              <span class="num">{(airline.share * 100).toFixed(1)} %</span>
+            </li>
+          {:else}
+            <li class="empty">Noch keine Marktdaten.</li>
+          {/each}
+        </ol>
+      {:else if panel === 'network'}
         <ol class="standings">
           {#each standings as route, index (route.id)}
             <li>
@@ -364,6 +404,22 @@
     gap: var(--space-3);
     padding: var(--space-2) var(--space-4);
     border-bottom: 1px solid rgba(120, 140, 165, 0.1);
+  }
+
+  .standings li.you {
+    background: rgba(242, 183, 5, 0.14);
+    border-left: 3px solid var(--highlight);
+  }
+
+  .standings li.gone {
+    opacity: 0.45;
+  }
+
+  .detail {
+    display: block;
+    color: #6b7482;
+    font-size: var(--text-xs);
+    font-weight: 400;
   }
 
   .rank {

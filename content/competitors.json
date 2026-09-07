@@ -1,0 +1,10 @@
+[
+  { "name": "Nordwind Express", "personality": "LowCost", "base": "EDDB", "cash": 90000000, "reputation": 42 },
+  { "name": "Lufttransal", "personality": "Premium", "base": "EDDM", "cash": 210000000, "reputation": 68 },
+  { "name": "Hanseatic Air", "personality": "RegionalIncumbent", "base": "EDDH", "cash": 70000000, "reputation": 55 },
+  { "name": "Vuelo Sur", "personality": "Expansionist", "base": "LEMD", "cash": 120000000, "reputation": 47 },
+  { "name": "Alpina", "personality": "Premium", "base": "LSZH", "cash": 160000000, "reputation": 71 },
+  { "name": "Baltic Wings", "personality": "LowCost", "base": "EPWA", "cash": 60000000, "reputation": 38 },
+  { "name": "Danube Air", "personality": "RegionalIncumbent", "base": "LOWW", "cash": 85000000, "reputation": 57 },
+  { "name": "Iberflight", "personality": "Expansionist", "base": "LEBL", "cash": 100000000, "reputation": 44 }
+]
