@@ -278,9 +278,11 @@ pub fn settle_competitors(world: &mut World, content: &Content) {
             costs += route_cost;
         }
 
+        // Debt is serviced out of the same day's takings.
+        let servicing = crate::credit::service(&mut airline.loans);
         airline.passengers_yesterday = passengers;
         airline.revenue_yesterday = revenue;
-        airline.cash += revenue - costs;
+        airline.cash += revenue - costs - servicing.interest - servicing.principal;
 
         // Reputation drifts with how full the airline flew, exactly as the
         // player's does.
@@ -296,6 +298,8 @@ pub fn settle_competitors(world: &mut World, content: &Content) {
         if airline.cash.is_negative() {
             airline.bankrupt = true;
             airline.routes.clear();
+            // The lender writes it off with the airline.
+            airline.loans.clear();
         }
     }
 }
@@ -316,10 +320,20 @@ pub fn review_competitors(world: &mut World, content: &Content) {
 
         let reports = route_reports(world, content, index, day);
         let (options, plans) = market_options(world, content, index);
+        let collateral = crate::credit::competitor_collateral(&world.competitors[index], content);
+        let debt = world.competitors[index]
+            .loans
+            .iter()
+            .fold(Money::ZERO, |sum, loan| sum + loan.outstanding);
         let situation = Situation {
             personality: world.competitors[index].personality,
             cash: world.competitors[index].cash.units(),
             reserve: CASH_RESERVE,
+            // Headroom as seen for a purchase: the aircraft being bought counts
+            // toward its own security, so this matches what `open_ai_route`
+            // can actually arrange. A cheapest-aircraft stand-in keeps the two
+            // in step without knowing which route wins the ranking yet.
+            borrowable: crate::credit::purchase_headroom(collateral, debt, content).units(),
             max_routes: MAX_AI_ROUTES,
             route_count: world.competitors[index].routes.len(),
         };
@@ -726,8 +740,35 @@ fn open_ai_route(world: &mut World, content: &Content, index: usize, plan: &Rout
         0.7,
     );
 
+    // Pay what it can and finance the rest, the way the industry actually buys
+    // aircraft. Without this a rival that has spent its cash is frozen, however
+    // good the route.
+    let list_price = Money::from_f64(aircraft_type.price);
+    let spare = world.competitors[index].cash - Money::from_f64(CASH_RESERVE);
+    if list_price > spare {
+        let collateral = crate::credit::competitor_collateral(&world.competitors[index], content);
+        let debt = world.competitors[index]
+            .loans
+            .iter()
+            .fold(Money::ZERO, |sum, loan| sum + loan.outstanding);
+        let shortfall = list_price - spare.max(Money::ZERO);
+        // The aircraft secures its own financing, so a small airline can buy
+        // its second one instead of needing half the price in cash first.
+        match crate::credit::arrange_for_purchase(
+            shortfall, collateral, list_price, debt, day, content,
+        ) {
+            Some(loan) => {
+                world.competitors[index].cash += shortfall;
+                world.competitors[index].loans.push(loan);
+            }
+            // The review cleared this as affordable, but the lender disagrees -
+            // collateral can have moved since. Walk away rather than overdraw.
+            None => return,
+        }
+    }
+
     let airline = &mut world.competitors[index];
-    airline.cash -= Money::from_f64(aircraft_type.price);
+    airline.cash -= list_price;
     airline.routes.push(AiRoute {
         origin: plan.origin,
         destination: plan.destination,
@@ -801,6 +842,7 @@ pub fn seed_competitors(content: &Content) -> Vec<Competitor> {
                 base: AirportId::new(&seed.base),
                 reputation: seed.reputation,
                 cash: Money::from_f64(seed.cash),
+                loans: Vec::new(),
                 routes: Vec::new(),
                 passengers_yesterday: 0,
                 revenue_yesterday: Money::ZERO,
@@ -952,12 +994,18 @@ mod tests {
         let sim = campaign();
 
         // Best score per distance band, across every rival.
-        let bands = [(0.0, 700.0), (700.0, 1500.0), (1500.0, 3000.0), (3000.0, 6000.0)];
+        let bands = [
+            (0.0, 700.0),
+            (700.0, 1500.0),
+            (1500.0, 3000.0),
+            (3000.0, 6000.0),
+        ];
         let mut best = [0.0f64; 4];
         for index in 0..sim.world().competitors.len() {
             for candidate in candidate_report(sim.world(), &content, index) {
                 for (band, range) in bands.iter().enumerate() {
-                    if candidate.option.distance_km >= range.0 && candidate.option.distance_km < range.1
+                    if candidate.option.distance_km >= range.0
+                        && candidate.option.distance_km < range.1
                     {
                         best[band] = best[band].max(candidate.score);
                     }
@@ -1023,6 +1071,103 @@ mod tests {
             "a well-priced pair on the rival's doorstep ranked {} of {}",
             rank + 1,
             candidates.len()
+        );
+    }
+
+    /// The milestone this module exists for: a player sitting on well-priced
+    /// pairs eventually gets company.
+    ///
+    /// Pinned to a specific campaign, and honestly so. Entry is not guaranteed
+    /// in every world - a rival has to be based near the player, be solvent
+    /// enough to buy an aircraft, and rank the pair top of a list of eighty.
+    /// This is the scenario the behaviour was measured in; the seed makes it
+    /// reproducible rather than lucky.
+    ///
+    /// It took financing to make this true at all. Rivals turn their cash into
+    /// aircraft, and without credit a small one can never buy its second, so
+    /// the airlines positioned to challenge the player stayed frozen at two
+    /// routes however good the opportunity looked.
+    #[test]
+    fn a_rival_enters_the_players_market_in_the_measured_scenario() {
+        let mut sim = new_campaign(
+            "Testbench Air",
+            "EDDF",
+            Date {
+                year: 2000,
+                month: 1,
+                day: 1,
+            },
+            20_260_906,
+            Content::embedded().unwrap(),
+        )
+        .expect("campaign starts");
+
+        for (destination, price, frequency) in [("EDDH", 119.0, 4), ("LOWW", 149.0, 3)] {
+            sim.apply(Command::OpenRoute {
+                origin: "EDDF".into(),
+                destination: destination.into(),
+                price,
+                daily_frequency: frequency,
+            });
+        }
+        let snapshot = sim.snapshot();
+        for (aircraft, route) in snapshot.aircraft.iter().zip(snapshot.routes.iter()) {
+            sim.apply(Command::AssignAircraft {
+                aircraft_id: aircraft.id.clone(),
+                route_id: route.id.clone(),
+            });
+        }
+
+        let mut contested_days = 0;
+        for _ in 0..(10 * 365) {
+            sim.apply(Command::SkipDay);
+            // The same minimum upkeep the test bench does, or the routes go
+            // dark and stop being worth competing for.
+            let snapshot = sim.snapshot();
+            let routes: Vec<String> = snapshot.routes.iter().map(|r| r.id.clone()).collect();
+            for (index, aircraft) in snapshot.aircraft.iter().enumerate() {
+                if aircraft.status != "idle" {
+                    continue;
+                }
+                if aircraft.condition < 55.0 {
+                    sim.apply(Command::SendToMaintenance {
+                        aircraft_id: aircraft.id.clone(),
+                    });
+                } else if aircraft.route_id.is_none() && !routes.is_empty() {
+                    sim.apply(Command::AssignAircraft {
+                        aircraft_id: aircraft.id.clone(),
+                        route_id: routes[index % routes.len()].clone(),
+                    });
+                }
+            }
+            if sim
+                .snapshot()
+                .routes
+                .iter()
+                .any(|route| route.competing_offers > 0)
+            {
+                contested_days += 1;
+            }
+        }
+        assert!(
+            contested_days > 100,
+            "a rival should hold a position against the player for a meaningful              stretch of a ten-year campaign, saw {contested_days} days"
+        );
+    }
+
+    /// Rivals have to be able to grow past their opening cash, or the market
+    /// ossifies into whatever the content file happened to fund.
+    #[test]
+    fn rivals_grow_their_networks_over_a_campaign() {
+        let mut sim = campaign();
+        let at_start: usize = sim.world().competitors.iter().map(|c| c.routes.len()).sum();
+        for _ in 0..(3 * 365) {
+            sim.apply(Command::SkipDay);
+        }
+        let later: usize = sim.world().competitors.iter().map(|c| c.routes.len()).sum();
+        assert!(
+            later > at_start * 2,
+            "networks should grow well past their opening size: {at_start} -> {later}"
         );
     }
 

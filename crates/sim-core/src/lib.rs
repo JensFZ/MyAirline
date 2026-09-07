@@ -9,6 +9,7 @@
 pub mod bridge_id;
 pub mod catalog;
 pub mod command;
+pub mod credit;
 pub mod event;
 pub mod finance;
 pub mod ids;

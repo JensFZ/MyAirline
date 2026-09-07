@@ -160,6 +160,10 @@ pub struct Situation {
     pub cash: f64,
     /// Cash the airline keeps back rather than spending on expansion.
     pub reserve: f64,
+    /// What it could still borrow against its fleet. Aircraft are bought with
+    /// debt in this industry; an airline held to its cash balance stops growing
+    /// the moment it has spent it, however good the next route looks.
+    pub borrowable: f64,
     /// Routes it may hold at most, so a runaway expansionist still terminates.
     pub max_routes: usize,
     pub route_count: usize,
@@ -247,7 +251,7 @@ pub fn decide(
     let closing_already = !closing.is_empty();
     let room = situation.route_count < situation.max_routes || closing_already;
     {
-        let spendable = situation.cash - situation.reserve;
+        let spendable = situation.cash - situation.reserve + situation.borrowable;
         let mut best: Option<(f64, usize)> = None;
         for option in options {
             // Affordability is per option: the aircraft a long route needs can
@@ -357,6 +361,7 @@ mod tests {
             personality,
             cash: 100_000_000.0,
             reserve: 10_000_000.0,
+            borrowable: 0.0,
             max_routes: 12,
             route_count,
         }
@@ -646,6 +651,7 @@ mod swap_tests {
             personality,
             cash: 100_000_000.0,
             reserve: 10_000_000.0,
+            borrowable: 0.0,
             max_routes: 3,
             route_count: 3,
         }
@@ -732,5 +738,59 @@ mod swap_tests {
                 > opportunity_score(personality, &fair, reference(800.0)),
             "a fat incumbent fare should attract entry"
         );
+    }
+}
+
+#[cfg(test)]
+mod credit_tests {
+    use super::*;
+
+    fn reference(distance_km: f32) -> f64 {
+        118.0 * (distance_km as f64 / 1000.0).max(0.15)
+    }
+
+    fn option() -> MarketOption {
+        MarketOption {
+            index: 0,
+            distance_km: 800.0,
+            demand: 4000.0,
+            incumbents: 0,
+            incumbent_price: None,
+            touches_base: true,
+            daily_cost: 26_000.0,
+            capex: 52_000_000.0,
+            daily_seats: 600,
+        }
+    }
+
+    fn out_of_cash(borrowable: f64) -> Situation {
+        Situation {
+            personality: Personality::Expansionist,
+            cash: 12_000_000.0,
+            reserve: 8_000_000.0,
+            borrowable,
+            max_routes: 12,
+            route_count: 2,
+        }
+    }
+
+    /// The state every rival was ending up in: asset-rich, cash-poor, and
+    /// therefore frozen however good the next route looked.
+    #[test]
+    fn without_credit_a_cash_poor_airline_cannot_expand() {
+        let decisions = decide(out_of_cash(0.0), &[], &[option()], &reference);
+        assert!(!decisions.iter().any(|d| matches!(d, Decision::Open { .. })));
+    }
+
+    #[test]
+    fn credit_lets_it_buy_the_aircraft_the_route_needs() {
+        let decisions = decide(out_of_cash(60_000_000.0), &[], &[option()], &reference);
+        assert!(decisions.contains(&Decision::Open { option: 0 }));
+    }
+
+    #[test]
+    fn credit_that_still_falls_short_changes_nothing() {
+        let decisions = decide(out_of_cash(20_000_000.0), &[], &[option()], &reference);
+        assert!(!decisions.iter().any(|d| matches!(d, Decision::Open { .. })));
     }
 }

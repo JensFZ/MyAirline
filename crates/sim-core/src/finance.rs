@@ -28,6 +28,24 @@ pub struct FinanceReport {
     /// Everything since the campaign started.
     pub lifetime: PeriodView,
     pub cash: f64,
+    pub debt: DebtView,
+}
+
+/// What the airline owes and what it could still borrow.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct DebtView {
+    pub outstanding: f64,
+    /// Every loan's daily annuity added up.
+    pub daily_payment: f64,
+    pub loans: u32,
+    /// What the fleet is worth as security.
+    pub collateral: f64,
+    /// What could still be drawn against it.
+    pub headroom: f64,
+    /// Weighted average annual rate across the loans, 0 when debt-free.
+    pub average_rate: f64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -60,6 +78,9 @@ pub struct PeriodView {
     pub profit: f64,
     /// Net fleet investment. Not part of `profit`; shown on its own line.
     pub capex: f64,
+    /// Interest paid over the window. A financing cost, so it sits below the
+    /// operating result rather than inside it.
+    pub interest: f64,
     pub passengers: u32,
     pub seats: u32,
     pub flights: u32,
@@ -83,6 +104,7 @@ impl PeriodView {
             expenses: 0.0,
             profit: 0.0,
             capex: 0.0,
+            interest: 0.0,
             passengers: 0,
             seats: 0,
             flights: 0,
@@ -97,6 +119,7 @@ impl PeriodView {
         let mut fees = Money::ZERO;
         let mut maintenance = Money::ZERO;
         let mut capex = Money::ZERO;
+        let mut interest = Money::ZERO;
 
         for day in days {
             revenue += day.revenue;
@@ -105,6 +128,7 @@ impl PeriodView {
             fees += day.airport_fees;
             maintenance += day.maintenance_cost;
             capex += day.capex();
+            interest += day.interest_paid;
             view.passengers += day.passengers;
             view.seats += day.seats_offered;
             view.flights += day.flights_completed;
@@ -119,6 +143,7 @@ impl PeriodView {
         view.expenses = expenses.units();
         view.profit = (revenue - expenses).units();
         view.capex = capex.units();
+        view.interest = interest.units();
         view.load_factor = if view.seats == 0 {
             0.0
         } else {
@@ -139,7 +164,7 @@ impl PeriodView {
 }
 
 impl FinanceReport {
-    pub fn of(world: &World) -> Self {
+    pub fn of(world: &World, content: &sim_content::Content) -> Self {
         let history = &world.history;
         // The current (open) day is not in history yet, so the last closed day
         // is `time.day() - history.len()`-ish; index from the end instead.
@@ -173,6 +198,33 @@ impl FinanceReport {
             year: PeriodView::of(tail(365)),
             lifetime: PeriodView::of(history),
             cash: world.airline.cash.units(),
+            debt: {
+                let outstanding = world.airline.debt();
+                let collateral = crate::credit::player_collateral(world, content);
+                let weighted: f64 = world
+                    .airline
+                    .loans
+                    .iter()
+                    .map(|loan| loan.outstanding.units() * loan.annual_rate)
+                    .sum();
+                DebtView {
+                    outstanding: outstanding.units(),
+                    daily_payment: world
+                        .airline
+                        .loans
+                        .iter()
+                        .fold(Money::ZERO, |sum, loan| sum + loan.daily_payment)
+                        .units(),
+                    loans: world.airline.loans.len() as u32,
+                    collateral: collateral.units(),
+                    headroom: crate::credit::headroom(collateral, outstanding, content).units(),
+                    average_rate: if outstanding <= Money::ZERO {
+                        0.0
+                    } else {
+                        weighted / outstanding.units()
+                    },
+                }
+            },
         }
     }
 }
@@ -218,7 +270,7 @@ mod tests {
     #[test]
     fn windows_never_exceed_the_days_available() {
         let sim = flown_campaign(3);
-        let report = FinanceReport::of(sim.world());
+        let report = FinanceReport::of(sim.world(), sim.content());
         assert_eq!(report.days.len(), 3);
         assert_eq!(report.week.days, 3);
         assert_eq!(report.year.days, 3);
@@ -228,7 +280,7 @@ mod tests {
     #[test]
     fn windows_are_nested() {
         let sim = flown_campaign(40);
-        let report = FinanceReport::of(sim.world());
+        let report = FinanceReport::of(sim.world(), sim.content());
         assert_eq!(report.week.days, 7);
         assert_eq!(report.month.days, 30);
         assert_eq!(report.lifetime.days, 40);
@@ -240,7 +292,7 @@ mod tests {
     #[test]
     fn the_cost_breakdown_adds_up() {
         let sim = flown_campaign(20);
-        let report = FinanceReport::of(sim.world());
+        let report = FinanceReport::of(sim.world(), sim.content());
         let parts =
             report.month.fuel + report.month.crew + report.month.fees + report.month.maintenance;
         assert!(
@@ -264,20 +316,106 @@ mod tests {
         });
         sim.apply(Command::SkipDay);
 
-        let report = FinanceReport::of(sim.world());
+        let report = FinanceReport::of(sim.world(), sim.content());
         let starting_cash = 120_000_000.0;
         let expected = starting_cash + report.lifetime.profit - report.lifetime.capex;
+        // To the cent: the ledger either explains the cash or it does not.
         assert!(
-            (expected - report.cash).abs() < 1.0,
+            (expected - report.cash).abs() < 0.01,
             "expected {expected}, cash is {}",
             report.cash
         );
     }
 
+    /// The identity has to survive borrowing: cash is still explained by what
+    /// was earned, invested, borrowed and repaid, with nothing unaccounted for.
+    #[test]
+    fn cash_reconciles_once_the_airline_carries_debt() {
+        let mut sim = flown_campaign(5);
+        let report = FinanceReport::of(sim.world(), sim.content());
+        let before = report.cash;
+
+        let borrowed = 20_000_000.0;
+        let events = sim.apply(Command::TakeLoan { amount: borrowed });
+        assert!(
+            !events
+                .iter()
+                .any(|e| matches!(e, crate::Event::CommandRejected { .. })),
+            "the starter fleet should support this loan: {events:?}"
+        );
+        assert_eq!(
+            FinanceReport::of(sim.world(), sim.content()).cash,
+            before + borrowed,
+            "borrowing puts the cash on the balance immediately"
+        );
+
+        for _ in 0..30 {
+            sim.apply(Command::SkipDay);
+        }
+
+        let after = FinanceReport::of(sim.world(), sim.content());
+        let window = &after.lifetime;
+        let expected = 120_000_000.0 + borrowed + window.profit
+            - window.capex
+            - window.interest
+            - repaid_principal(sim.world());
+        assert!(
+            (expected - after.cash).abs() < 0.01,
+            "expected {expected}, cash is {}",
+            after.cash
+        );
+        assert!(after.debt.outstanding > 0.0 && after.debt.outstanding < borrowed);
+        assert!(
+            window.interest > 0.0,
+            "servicing the loan should cost interest"
+        );
+    }
+
+    fn repaid_principal(world: &crate::world::World) -> f64 {
+        world
+            .history
+            .iter()
+            .fold(Money::ZERO, |sum, day| sum + day.principal_repaid)
+            .units()
+    }
+
+    #[test]
+    fn borrowing_more_than_the_fleet_supports_is_refused() {
+        let mut sim = flown_campaign(1);
+        let events = sim.apply(Command::TakeLoan {
+            amount: 500_000_000.0,
+        });
+        assert!(events.iter().any(|e| matches!(
+            e,
+            crate::Event::CommandRejected {
+                reason: crate::Rejection::CreditLimitExceeded { .. }
+            }
+        )));
+    }
+
+    #[test]
+    fn repaying_early_clears_the_debt_and_the_daily_payment() {
+        let mut sim = flown_campaign(1);
+        sim.apply(Command::TakeLoan {
+            amount: 10_000_000.0,
+        });
+        sim.apply(Command::SkipDay);
+        let owed = FinanceReport::of(sim.world(), sim.content())
+            .debt
+            .outstanding;
+        assert!(owed > 0.0);
+
+        sim.apply(Command::RepayLoan { amount: owed });
+        let after = FinanceReport::of(sim.world(), sim.content());
+        assert_eq!(after.debt.outstanding, 0.0);
+        assert_eq!(after.debt.loans, 0);
+        assert_eq!(after.debt.daily_payment, 0.0);
+    }
+
     #[test]
     fn day_indices_are_contiguous_and_end_at_yesterday() {
         let sim = flown_campaign(6);
-        let report = FinanceReport::of(sim.world());
+        let report = FinanceReport::of(sim.world(), sim.content());
         let days: Vec<u32> = report.days.iter().map(|d| d.day).collect();
         assert_eq!(days, vec![0, 1, 2, 3, 4, 5]);
         assert_eq!(sim.snapshot().day, 6);

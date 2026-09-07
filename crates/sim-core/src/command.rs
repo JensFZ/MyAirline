@@ -45,6 +45,15 @@ pub enum Command {
     UnassignAircraft { aircraft_id: String },
     #[serde(rename_all = "camelCase")]
     SendToMaintenance { aircraft_id: String },
+
+    /// Borrows against the fleet. The rate depends on how much of it is
+    /// already mortgaged.
+    #[serde(rename_all = "camelCase")]
+    TakeLoan { amount: f64 },
+    /// Pays down debt early, oldest loan first, saving the interest it would
+    /// have cost.
+    #[serde(rename_all = "camelCase")]
+    RepayLoan { amount: f64 },
 }
 
 /// Why a command could not be carried out. Surfaced to the player as a toast,
@@ -72,4 +81,9 @@ pub enum Rejection {
     #[error("value out of range: {what}")]
     #[serde(rename_all = "camelCase")]
     OutOfRange { what: String },
+    #[error("cannot borrow that much: limit is {limit}")]
+    #[serde(rename_all = "camelCase")]
+    CreditLimitExceeded { limit: f64 },
+    #[error("nothing to repay")]
+    NoDebt,
 }

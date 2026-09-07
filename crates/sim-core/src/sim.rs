@@ -63,7 +63,7 @@ impl Sim {
     /// The finance report. Separate from the snapshot because it carries the
     /// whole history and is only wanted when someone opens the screen.
     pub fn finance(&self) -> crate::finance::FinanceReport {
-        crate::finance::FinanceReport::of(&self.world)
+        crate::finance::FinanceReport::of(&self.world, &self.content)
     }
 
     pub fn apply(&mut self, command: Command) -> Vec<Event> {
@@ -170,6 +170,60 @@ impl Sim {
                 if previous.is_some() {
                     self.replan_market();
                 }
+                Ok(())
+            }
+            Command::TakeLoan { amount } => {
+                if !(1.0..=1e12).contains(&amount) {
+                    return Err(Rejection::OutOfRange {
+                        what: "amount".into(),
+                    });
+                }
+                let collateral = crate::credit::player_collateral(&self.world, &self.content);
+                let debt = self.world.airline.debt();
+                let amount = Money::from_f64(amount);
+                let loan = crate::credit::arrange(
+                    amount,
+                    collateral,
+                    debt,
+                    self.world.time.day(),
+                    &self.content,
+                )
+                .ok_or_else(|| Rejection::CreditLimitExceeded {
+                    limit: crate::credit::headroom(collateral, debt, &self.content).units(),
+                })?;
+                self.world.airline.cash += amount;
+                self.world.today.borrowed += amount;
+                self.world.airline.loans.push(loan);
+                Ok(())
+            }
+            Command::RepayLoan { amount } => {
+                if amount <= 0.0 {
+                    return Err(Rejection::OutOfRange {
+                        what: "amount".into(),
+                    });
+                }
+                if self.world.airline.loans.is_empty() {
+                    return Err(Rejection::NoDebt);
+                }
+                let mut left = Money::from_f64(amount).min(self.world.airline.debt());
+                if left > self.world.airline.cash {
+                    return Err(Rejection::InsufficientFunds {
+                        needed: left.units(),
+                        available: self.world.airline.cash.units(),
+                    });
+                }
+                // Oldest first: it is the one that has been accruing longest.
+                for loan in self.world.airline.loans.iter_mut() {
+                    if left <= Money::ZERO {
+                        break;
+                    }
+                    let paid = left.min(loan.outstanding);
+                    loan.outstanding -= paid;
+                    left -= paid;
+                    self.world.airline.cash -= paid;
+                    self.world.today.principal_repaid += paid;
+                }
+                self.world.airline.loans.retain(|loan| !loan.is_settled());
                 Ok(())
             }
             Command::SendToMaintenance { aircraft_id } => {
@@ -564,10 +618,18 @@ impl Sim {
                 origin
             };
 
-            self.world.airline.cash -= Money::from_f64(fee + fuel + crew);
-            self.world.today.airport_fees += Money::from_f64(fee);
-            self.world.today.fuel_cost += Money::from_f64(fuel);
-            self.world.today.crew_cost += Money::from_f64(crew);
+            // Round each line the same way it is booked, then take the sum of
+            // those. Rounding the total instead left cash and the ledger
+            // disagreeing by up to a cent per departure - invisible for a day,
+            // a few euros over a month, and exactly the kind of drift a
+            // finance screen is supposed to make impossible.
+            let fee = Money::from_f64(fee);
+            let fuel = Money::from_f64(fuel);
+            let crew = Money::from_f64(crew);
+            self.world.airline.cash -= fee + fuel + crew;
+            self.world.today.airport_fees += fee;
+            self.world.today.fuel_cost += fuel;
+            self.world.today.crew_cost += crew;
             self.world.aircraft[id].status = AircraftStatus::InFlight {
                 minutes_remaining: flight_minutes,
                 total_minutes: flight_minutes,
@@ -622,6 +684,13 @@ impl Sim {
         }
         self.world.airline.cash -= upkeep;
         self.world.today.maintenance_cost += upkeep;
+
+        // Debt is serviced before the day closes, so a payment the airline
+        // cannot make shows up as the negative balance it is.
+        let servicing = crate::credit::service(&mut self.world.airline.loans);
+        self.world.airline.cash -= servicing.interest + servicing.principal;
+        self.world.today.interest_paid += servicing.interest;
+        self.world.today.principal_repaid += servicing.principal;
 
         crate::market::settle_competitors(&mut self.world, &self.content);
 

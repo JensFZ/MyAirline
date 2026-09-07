@@ -9,6 +9,27 @@ use crate::time::{Date, SimTime};
 use serde::{Deserialize, Serialize};
 use slotmap::SlotMap;
 
+/// A loan being repaid.
+///
+/// A fixed daily annuity: every day part of it is interest and the rest
+/// retires principal, so the debt actually goes away instead of hanging there.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Loan {
+    pub principal: Money,
+    pub outstanding: Money,
+    /// Fixed for the life of the loan, set by the leverage at signing.
+    pub annual_rate: f64,
+    pub term_days: u32,
+    pub taken_on_day: u32,
+    pub daily_payment: Money,
+}
+
+impl Loan {
+    pub fn is_settled(&self) -> bool {
+        self.outstanding <= Money::ZERO
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Airline {
     pub name: String,
@@ -16,6 +37,15 @@ pub struct Airline {
     /// 0..=100. Drives the demand model's preference term.
     pub reputation: f32,
     pub home_base: AirportId,
+    pub loans: Vec<Loan>,
+}
+
+impl Airline {
+    pub fn debt(&self) -> Money {
+        self.loans
+            .iter()
+            .fold(Money::ZERO, |sum, loan| sum + loan.outstanding)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -92,6 +122,14 @@ pub struct DayLedger {
     pub crew_cost: Money,
     pub airport_fees: Money,
     pub maintenance_cost: Money,
+    /// Interest paid on debt. A financing cost, so it sits below the operating
+    /// result rather than inside it.
+    pub interest_paid: Money,
+    /// Debt retired today. Not a cost - it moves debt to equity - but it moves
+    /// cash, so the reconciliation needs it.
+    pub principal_repaid: Money,
+    /// Cash borrowed today.
+    pub borrowed: Money,
     /// Cash spent on aircraft. Kept out of `profit()` because buying a fleet
     /// is investment, not an operating cost - but without it the cash balance
     /// cannot be reconciled against the result, which is exactly what a
@@ -121,10 +159,11 @@ impl DayLedger {
         self.aircraft_bought - self.aircraft_sold
     }
 
-    /// The day's actual change in cash. `profit() - capex()` by construction,
-    /// which is the identity the finance screen shows the player.
+    /// The day's actual change in cash, and the identity the finance screen
+    /// puts in front of the player: what was earned, less what was invested,
+    /// less what the debt cost, plus what was borrowed.
     pub fn cash_change(&self) -> Money {
-        self.profit() - self.capex()
+        self.profit() - self.capex() - self.interest_paid - self.principal_repaid + self.borrowed
     }
 
     pub fn load_factor(&self) -> f32 {
@@ -177,6 +216,7 @@ pub struct Competitor {
     /// 0..=100, moves with load factor exactly as the player's does.
     pub reputation: f32,
     pub cash: Money,
+    pub loans: Vec<Loan>,
     pub routes: Vec<AiRoute>,
     /// Yesterday's traffic, for the market share the player sees.
     pub passengers_yesterday: u32,
@@ -210,6 +250,7 @@ impl World {
                 cash: Money::from_units(120_000_000),
                 reputation: 50.0,
                 home_base,
+                loans: Vec::new(),
             },
             aircraft: SlotMap::with_key(),
             routes: SlotMap::with_key(),

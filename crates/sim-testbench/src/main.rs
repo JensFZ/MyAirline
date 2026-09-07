@@ -194,10 +194,25 @@ fn main() {
     let started = Instant::now();
     let total_days = years * 365;
 
+    // Days on which at least one rival flew a pair the player was flying. The
+    // end state alone would miss competition that came and went.
+    let mut contested_days = 0u32;
+    let mut peak_rivals = 0u32;
+
     for year in 1..=years {
         for _ in 0..365 {
             sim.apply(Command::SkipDay);
             keep_the_fleet_flying(&mut sim);
+            let rivals: u32 = sim
+                .snapshot()
+                .routes
+                .iter()
+                .map(|route| route.competing_offers)
+                .sum();
+            if rivals > 0 {
+                contested_days += 1;
+            }
+            peak_rivals = peak_rivals.max(rivals);
         }
         let world = sim.world();
         let recent = &world.history[world.history.len().saturating_sub(365)..];
@@ -264,6 +279,9 @@ fn main() {
         println!("{:<20} {}", airline.name, pairs.join(" "));
     }
     println!("contested routes (marked *): {contested}");
+    println!(
+        "days the player faced a rival on one of its pairs: {contested_days} of {total_days} (peak {peak_rivals} rivals)"
+    );
 
     if std::env::args().any(|arg| arg == "--scores") {
         for airline in 0..sim.world().competitors.len() {

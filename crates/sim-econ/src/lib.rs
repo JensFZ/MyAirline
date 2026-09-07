@@ -139,6 +139,56 @@ pub fn passenger_fee(passengers: u32, fee_per_passenger: f64) -> f64 {
     passengers as f64 * fee_per_passenger
 }
 
+/// Borrowing.
+///
+/// Aircraft are bought with debt in this industry, and without it a rival that
+/// has turned its cash into aircraft simply stops growing however good the next
+/// opportunity looks. The rules here are the same for the player and for the
+/// competitors.
+pub mod credit {
+    use sim_content::EconomyParams;
+
+    /// What a lender will advance against a fleet, net of what is already owed.
+    ///
+    /// Aircraft are the collateral, so the limit follows their depreciated
+    /// value rather than the airline's earnings. An airline with nothing to
+    /// pledge can borrow nothing, which is the point.
+    pub fn credit_limit(collateral: f64, outstanding: f64, params: &EconomyParams) -> f64 {
+        (collateral * params.loan_to_value - outstanding).max(0.0)
+    }
+
+    /// The rate offered at a given leverage, 0 being debt-free and 1 fully
+    /// mortgaged. Rising with leverage is what stops borrowing from being a
+    /// free source of aircraft.
+    pub fn offered_rate(leverage: f64, params: &EconomyParams) -> f64 {
+        params.loan_base_rate + params.loan_risk_premium * leverage.clamp(0.0, 1.0)
+    }
+
+    /// The fixed daily payment that clears `principal` over `term_days` at
+    /// `annual_rate` - a standard annuity, so the debt actually retires rather
+    /// than sitting there forever.
+    pub fn daily_payment(principal: f64, annual_rate: f64, term_days: u32) -> f64 {
+        if principal <= 0.0 || term_days == 0 {
+            return 0.0;
+        }
+        let rate = annual_rate / 365.0;
+        if rate <= 0.0 {
+            return principal / term_days as f64;
+        }
+        let discount = (1.0 + rate).powi(-(term_days as i32));
+        principal * rate / (1.0 - discount)
+    }
+
+    /// Splits one day's payment into interest and principal. Interest is a
+    /// cost; the principal part is not - it moves debt to equity.
+    pub fn split_payment(outstanding: f64, annual_rate: f64, payment: f64) -> (f64, f64) {
+        let interest = outstanding * (annual_rate / 365.0);
+        // A final payment never repays more than is left owing.
+        let principal = (payment - interest).clamp(0.0, outstanding);
+        (interest, principal)
+    }
+}
+
 /// Fuel burn cost for one leg.
 pub fn fuel_cost(distance_km: f32, fuel_per_km: f32, price_per_litre: f64) -> f64 {
     distance_km as f64 * fuel_per_km as f64 * price_per_litre
@@ -382,5 +432,96 @@ mod tests {
             5,
         );
         assert!(near > far, "{near} should exceed {far}");
+    }
+}
+
+#[cfg(test)]
+mod credit_tests {
+    use super::credit::*;
+    use sim_content::Content;
+
+    fn params() -> sim_content::EconomyParams {
+        Content::embedded().unwrap().economy
+    }
+
+    #[test]
+    fn nothing_to_pledge_means_nothing_to_borrow() {
+        assert_eq!(credit_limit(0.0, 0.0, &params()), 0.0);
+    }
+
+    #[test]
+    fn the_limit_follows_the_fleet_and_shrinks_with_debt() {
+        let p = params();
+        let fleet = 100_000_000.0;
+        let fresh = credit_limit(fleet, 0.0, &p);
+        assert!(
+            fresh > 0.0 && fresh < fleet,
+            "advance {fresh} should be a fraction of the fleet"
+        );
+        assert!(credit_limit(fleet, fresh / 2.0, &p) < fresh);
+        // Already borrowed to the limit: no more, and never negative.
+        assert_eq!(credit_limit(fleet, fleet, &p), 0.0);
+    }
+
+    #[test]
+    fn leverage_costs_more() {
+        let p = params();
+        assert!(offered_rate(0.0, &p) < offered_rate(0.5, &p));
+        assert!(offered_rate(0.5, &p) < offered_rate(1.0, &p));
+        // Out-of-range leverage must not produce an absurd rate.
+        assert_eq!(offered_rate(5.0, &p), offered_rate(1.0, &p));
+        assert_eq!(offered_rate(-1.0, &p), offered_rate(0.0, &p));
+    }
+
+    /// The whole point of an annuity: paying it every day clears the debt in
+    /// the term, and not much later.
+    #[test]
+    fn the_annuity_retires_the_debt_in_its_term() {
+        let principal = 50_000_000.0;
+        let rate = 0.07;
+        let term = 4380;
+        let payment = daily_payment(principal, rate, term);
+
+        let mut outstanding = principal;
+        let mut days = 0;
+        while outstanding > 0.01 && days < term * 2 {
+            let (_, repaid) = split_payment(outstanding, rate, payment);
+            outstanding -= repaid;
+            days += 1;
+        }
+        assert!(
+            (term as i64 - days as i64).abs() <= 2,
+            "cleared in {days} days, expected about {term}"
+        );
+    }
+
+    #[test]
+    fn interest_dominates_early_and_principal_late() {
+        let principal = 50_000_000.0;
+        let rate = 0.07;
+        let payment = daily_payment(principal, rate, 4380);
+        let (early_interest, early_principal) = split_payment(principal, rate, payment);
+        let (late_interest, late_principal) = split_payment(principal * 0.05, rate, payment);
+        assert!(
+            early_interest > early_principal,
+            "early payments are mostly interest"
+        );
+        assert!(
+            late_principal > late_interest,
+            "late payments are mostly principal"
+        );
+    }
+
+    #[test]
+    fn a_final_payment_never_overshoots() {
+        let (_, principal) = split_payment(100.0, 0.07, 10_000.0);
+        assert_eq!(principal, 100.0, "should repay what is owed and no more");
+    }
+
+    #[test]
+    fn a_free_loan_still_amortises() {
+        assert_eq!(daily_payment(3650.0, 0.0, 365), 10.0);
+        assert_eq!(daily_payment(0.0, 0.07, 365), 0.0);
+        assert_eq!(daily_payment(1000.0, 0.07, 0), 0.0);
     }
 }

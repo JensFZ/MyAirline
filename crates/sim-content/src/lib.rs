@@ -98,6 +98,17 @@ pub struct EconomyParams {
     pub reference_fare_exponent: f64,
     /// Daily maintenance cost per aircraft as a share of its list price.
     pub daily_maintenance_rate: f64,
+
+    /// Annual interest an airline with no debt pays.
+    pub loan_base_rate: f64,
+    /// Added to the base rate at full leverage. Borrowing against a fleet that
+    /// is already mortgaged costs more, which is what makes taking on debt a
+    /// decision rather than free money.
+    pub loan_risk_premium: f64,
+    /// Repayment term. Aircraft financing runs about twelve years.
+    pub loan_term_days: u32,
+    /// How much of the fleet's depreciated value a lender will advance.
+    pub loan_to_value: f64,
 }
 
 #[derive(Debug, thiserror::Error)]

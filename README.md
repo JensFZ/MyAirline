@@ -197,13 +197,33 @@ older shape does not fail to parse — it parses into nonsense. Versions below
 The screen is built around one identity the player can check:
 
 ```
-starting cash + operating result - fleet investment = cash on hand
+starting cash + operating result - fleet investment
+              - interest - principal repaid + borrowed = cash on hand
 ```
 
-`cash_reconciles_with_the_ledger` in `sim-core` asserts exactly that, so the
-screen cannot quietly start showing numbers that do not add up. Aircraft
-purchases are tracked as capex and kept out of the operating result, because
-buying a fleet is investment rather than a cost of flying.
+`cash_reconciles_with_the_ledger` and
+`cash_reconciles_once_the_airline_carries_debt` assert exactly that, to the
+cent. Aircraft purchases are capex and kept out of the operating result, and
+interest sits below it as a financing cost — buying and funding a fleet are not
+costs of flying.
+
+Holding that identity to a cent found a real leak: a departure deducted the
+rounded *sum* of its fee, fuel and crew from cash while booking each line
+rounded separately. One cent per departure, a few euros a month — the kind of
+drift a finance screen exists to make impossible.
+
+### Credit
+
+An airline pledges its fleet, a lender advances a share of what it is worth,
+and the rate rises with how much of it is already mortgaged. Every loan takes a
+fixed daily annuity, part interest and part principal, so debt retires instead
+of sitting there.
+
+Rivals use the same rules, and they had to: an airline turns its cash into
+aircraft, so without financing a small one can never buy its second. The
+aircraft being bought counts toward its own security — that is the basis of
+asset finance, and leaving it out is what kept the rivals nearest the player
+frozen at two routes for a decade.
 
 The report is a separate query, not part of the snapshot: the snapshot crosses
 the bridge several times a second while the clock runs, and two years of daily
@@ -263,26 +283,25 @@ and saves that survive closing the game.
 Not yet built: staff, infrastructure, marketing, suppliers, loans and the fuel
 market.
 
-Competitors exist, the market is genuinely shared, and the ranking now rates
-the player's own routes highly — after three simulated years the player's
-Frankfurt–Hamburg pair is the **single best opportunity** Hanseatic Air can
-see, out of 81. It still does not take it, and the reason is no longer the
-scoring:
+**M4 is met.** Rivals now enter the player's markets and hold ground there. In
+the reference ten-year run the player faces a competitor on one of its own
+pairs on **397 of 3650 days**, two rivals at the peak, and feels it: load factor
+slips from 98.6 % to 97.3 % and the annual result from 24.3 M to 23.8 M.
 
-> Hanseatic Air holds 26.8 M in cash, keeps 8 M back, and the aircraft that
-> route needs costs 64 M.
+Getting there took financing. The ranking had rated the player's routes highly
+for a while — Frankfurt–Hamburg was the single best opportunity Hanseatic Air
+could see, out of 81 — but it could not act on it. It held 26.8 M in cash and
+the aircraft that route needs costs 64 M, and an airline with no way to borrow
+against the aircraft it is buying can never make that jump.
 
-Rivals turn their capital into aircraft and then cannot buy another until they
-have earned one outright. There is no financing in the model, so an airline
-that is asset-rich and cash-poor simply stops expanding — which is exactly the
-state the ones nearest the player end up in. **Loans are the missing piece**,
-and they are already on the M3 list.
+`a_rival_enters_the_players_market_in_the_measured_scenario` pins this. It is
+tied to one seeded campaign, and honestly so: entry is not guaranteed in every
+world. A rival has to be based near the player, be solvent enough to buy, and
+rank the pair top of a list of eighty.
 
-So a passive player still compounds to about 24 M a year. The competition
-mechanism itself is tested directly
-(`a_rival_on_the_same_pair_takes_passengers`,
-`undercutting_a_rival_wins_passengers_back`): the moment a rival is on the
-pair, share moves.
+The economy is still not balanced — a passive player compounds to about 24 M a
+year and load factor sits near the ceiling — but it can now be balanced against
+something.
 
 ### Airport charges
 

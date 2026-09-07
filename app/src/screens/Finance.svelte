@@ -27,6 +27,31 @@
   let report = $state<FinanceReport | null>(null);
   let period = $state<'week' | 'month' | 'quarter' | 'year' | 'lifetime'>('month');
   let loading = $state(true);
+  let borrowAmount = $state(0);
+  let repayAmount = $state(0);
+  let creditError = $state<string | null>(null);
+
+  async function borrow() {
+    creditError = null;
+    const events = await game.send({ kind: 'takeLoan', amount: borrowAmount });
+    const rejected = events.find((e) => e.kind === 'commandRejected');
+    if (rejected) creditError = 'Der Kreditrahmen reicht dafür nicht.';
+    else borrowAmount = 0;
+    report = await game.finance();
+  }
+
+  async function repay() {
+    creditError = null;
+    // Clamp rather than refuse. Debt is never a round number, so a player
+    // typing "20 million" to clear 19,986,432 of it means "all of it" - and a
+    // silently disabled button explains nothing.
+    const amount = Math.min(repayAmount, report?.debt.outstanding ?? 0);
+    const events = await game.send({ kind: 'repayLoan', amount });
+    const rejected = events.find((e) => e.kind === 'commandRejected');
+    if (rejected) creditError = 'Dafür fehlt das Geld auf dem Konto.';
+    else repayAmount = 0;
+    report = await game.finance();
+  }
 
   const PERIODS = [
     { id: 'week', label: '7 Tage' },
@@ -98,6 +123,63 @@
     onchange={(id) => (period = id as typeof period)}
   />
 
+  {#if report}
+    <!-- Financing does not wait for a closed day: an airline can borrow on the
+         morning it is founded, and gating this behind history meant the panel
+         simply was not there when a player most needed it. -->
+    <div class="grid">
+      <article class="panel">
+        <h3>Finanzierung</h3>
+        <dl class="kpi">
+          <dt>Schulden</dt>
+          <dd class="num" class:negative={report.debt.outstanding > 0}>
+            {money(report.debt.outstanding)}
+          </dd>
+          <dt>Laufende Kredite</dt>
+          <dd class="num">{report.debt.loans}</dd>
+          <dt>Tagesrate</dt>
+          <dd class="num">{money(report.debt.dailyPayment)}</dd>
+          <dt>Zinssatz</dt>
+          <dd class="num">
+            {report.debt.outstanding > 0 ? `${(report.debt.averageRate * 100).toFixed(2)} %` : '—'}
+          </dd>
+          <dt>
+            <Tooltip
+              text="Die Flotte ist die Sicherheit. Was ein Kreditgeber darauf noch vorstreckt, hängt vom Zustand der Flugzeuge und von den bereits laufenden Krediten ab."
+            >
+              <span>Freier Rahmen <span class="info">ⓘ</span></span>
+            </Tooltip>
+          </dt>
+          <dd class="num">{money(report.debt.headroom)}</dd>
+        </dl>
+
+        <div class="credit">
+          <label>
+            Aufnehmen
+            <input type="number" bind:value={borrowAmount} min="0" step="1000000" />
+          </label>
+          <button
+            disabled={borrowAmount <= 0 || borrowAmount > report.debt.headroom}
+            onclick={() => void borrow()}>Kredit aufnehmen</button
+          >
+        </div>
+        <div class="credit">
+          <label>
+            Tilgen
+            <input type="number" bind:value={repayAmount} min="0" step="1000000" />
+          </label>
+          <button
+            disabled={repayAmount <= 0 ||
+              report.debt.outstanding <= 0 ||
+              Math.min(repayAmount, report.debt.outstanding) > report.cash}
+            onclick={() => void repay()}>Vorzeitig tilgen</button
+          >
+        </div>
+        {#if creditError}<p class="error">{creditError}</p>{/if}
+      </article>
+    </div>
+  {/if}
+
   {#if !report && loading}
     <p class="note">Bericht wird geladen …</p>
   {:else if report && closedDays === 0}
@@ -126,6 +208,15 @@
 
           <dt>
             <Tooltip
+              text="Zinsen auf laufende Kredite. Eine Finanzierungs-, keine Betriebskosten — deshalb unterhalb des Betriebsergebnisses."
+            >
+              <span>Zinsaufwand <span class="info">ⓘ</span></span>
+            </Tooltip>
+          </dt>
+          <dd class="num" class:negative={current.interest > 0}>{money(-current.interest)}</dd>
+
+          <dt>
+            <Tooltip
               text="Käufe minus Verkäufe von Flugzeugen. Zählt nicht zum Betriebsergebnis, verändert aber den Kassenstand."
             >
               <span>Flotteninvestition <span class="info">ⓘ</span></span>
@@ -134,8 +225,11 @@
           <dd class="num" class:negative={current.capex > 0}>{money(-current.capex)}</dd>
 
           <dt class="sum">Kassenwirksam</dt>
-          <dd class="num sum" class:negative={current.profit - current.capex < 0}>
-            {money(current.profit - current.capex)}
+          <dd
+            class="num sum"
+            class:negative={current.profit - current.capex - current.interest < 0}
+          >
+            {money(current.profit - current.capex - current.interest)}
           </dd>
         </dl>
       </article>
@@ -392,5 +486,55 @@
   .info {
     color: var(--link);
     cursor: help;
+  }
+
+  .credit {
+    display: flex;
+    align-items: flex-end;
+    gap: var(--space-3);
+    margin-top: var(--space-4);
+  }
+
+  .credit label {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    flex: 1;
+    font-size: var(--text-sm);
+    color: var(--fg-muted);
+  }
+
+  .credit input {
+    min-height: var(--hit-target);
+    padding: 0 var(--space-3);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
+    background: #fff;
+    font: inherit;
+    font-size: var(--text-base);
+    color: var(--fg);
+    width: 100%;
+  }
+
+  .credit button {
+    min-height: var(--hit-target);
+    padding: 0 var(--space-4);
+    background: #fff;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
+    cursor: pointer;
+    font-size: var(--text-base);
+    white-space: nowrap;
+  }
+
+  .credit button:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  .error {
+    margin: var(--space-3) 0 0;
+    color: var(--accent);
+    font-size: var(--text-sm);
   }
 </style>

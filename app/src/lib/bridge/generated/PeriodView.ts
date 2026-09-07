@@ -11,7 +11,12 @@ days: number, revenue: number, fuel: number, crew: number, fees: number, mainten
 /**
  * Net fleet investment. Not part of `profit`; shown on its own line.
  */
-capex: number, passengers: number, seats: number, flights: number, loadFactor: number, 
+capex: number, 
+/**
+ * Interest paid over the window. A financing cost, so it sits below the
+ * operating result rather than inside it.
+ */
+interest: number, passengers: number, seats: number, flights: number, loadFactor: number, 
 /**
  * Revenue per passenger — the number that tells you whether the fares are
  * working, independent of how much you flew.

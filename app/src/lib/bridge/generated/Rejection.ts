@@ -4,4 +4,4 @@
  * Why a command could not be carried out. Surfaced to the player as a toast,
  * never as a silent no-op.
  */
-export type Rejection = { "kind": "unknownEntity", id: string, } | { "kind": "unknownAirport", code: string, } | { "kind": "unknownAircraftType", typeId: string, } | { "kind": "insufficientFunds", needed: number, available: number, } | { "kind": "aircraftBusy" } | { "kind": "degenerateRoute" } | { "kind": "outOfRange", what: string, };
+export type Rejection = { "kind": "unknownEntity", id: string, } | { "kind": "unknownAirport", code: string, } | { "kind": "unknownAircraftType", typeId: string, } | { "kind": "insufficientFunds", needed: number, available: number, } | { "kind": "aircraftBusy" } | { "kind": "degenerateRoute" } | { "kind": "outOfRange", what: string, } | { "kind": "creditLimitExceeded", limit: number, } | { "kind": "noDebt" };
