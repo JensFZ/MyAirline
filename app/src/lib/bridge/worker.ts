@@ -15,6 +15,8 @@ import type { Command } from './generated/Command';
 import type { Event } from './generated/Event';
 import type { Snapshot } from './generated/Snapshot';
 import type { Catalog } from './generated/Catalog';
+import type { FinanceReport } from './generated/FinanceReport';
+import type { SaveSlotView } from './generated/SaveSlotView';
 
 export type WorkerRequest =
   | { id: number; op: 'newCampaign'; airline: string; base: string; year: number; month: number; day: number; seed: number }
@@ -22,10 +24,21 @@ export type WorkerRequest =
   | { id: number; op: 'apply'; commands: Command[] }
   | { id: number; op: 'snapshot' }
   | { id: number; op: 'catalog' }
-  | { id: number; op: 'save' };
+  | { id: number; op: 'save' }
+  | { id: number; op: 'finance' }
+  | { id: number; op: 'describeSave'; slot: string; savedAt: number };
 
 export type WorkerResponse =
-  | { id: number; ok: true; events?: Event[]; snapshot?: Snapshot; catalog?: Catalog; bytes?: Uint8Array }
+  | {
+      id: number;
+      ok: true;
+      events?: Event[];
+      snapshot?: Snapshot;
+      catalog?: Catalog;
+      bytes?: Uint8Array;
+      finance?: FinanceReport;
+      slot?: SaveSlotView;
+    }
   | { id: number; ok: false; error: string };
 
 let sim: SimHandle | null = null;
@@ -95,6 +108,18 @@ self.onmessage = async (message: MessageEvent<WorkerRequest>) => {
 
       case 'save':
         response = { id: request.id, ok: true, bytes: requireSim().save() };
+        break;
+
+      case 'finance':
+        response = { id: request.id, ok: true, finance: requireSim().finance() as FinanceReport };
+        break;
+
+      case 'describeSave':
+        response = {
+          id: request.id,
+          ok: true,
+          slot: requireSim().describeSave(request.slot, request.savedAt) as SaveSlotView,
+        };
         break;
     }
 

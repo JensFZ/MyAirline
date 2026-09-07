@@ -10,7 +10,15 @@
  * just different call patterns against the same `tick` command — no special
  * cases inside the simulation, and replays stay exact.
  */
-import { SimClient, type Catalog, type Command, type Event, type Snapshot } from './bridge/sim';
+import {
+  SimClient,
+  type Catalog,
+  type Command,
+  type Event,
+  type FinanceReport,
+  type SaveSlotView,
+  type Snapshot,
+} from './bridge/sim';
 
 /** The acceleration steps from the reference UI. */
 export const SPEEDS = [1, 2, 4, 8, 16] as const;
@@ -22,6 +30,10 @@ const MINUTES_PER_SECOND = 12;
 
 /** The ticker keeps only this many entries; it is a live feed, not an archive. */
 const MAX_FEED = 200;
+
+/** Autosave slots, matching `sim_core::slot::AUTOSAVE_SLOTS`. The game rotates
+ *  through them so a bad decision stays a few days recoverable. */
+const AUTOSAVE_SLOTS = 5;
 
 export interface FeedEntry {
   id: number;
@@ -46,6 +58,11 @@ export class Game {
   screen = $state('hub');
   paused = $state(true);
   speed = $state<Speed>(1);
+
+  saves = $state<SaveSlotView[]>([]);
+  /** Set while a save or load is in flight, so the UI can disable both. */
+  saving = $state(false);
+  autosaveEnabled = $state(true);
 
   /** Which transport the simulation is running on. Surfaced in the status bar
    *  because a silent fallback from native IPC to the wasm worker looks
@@ -75,6 +92,7 @@ export class Game {
       this.snapshot = snapshot;
       this.catalog = catalog;
       this.push('Willkommen an Bord. Zeit, ein Streckennetz zu bauen.', 'info');
+      void this.refreshSaves();
     } catch (error) {
       this.error = error instanceof Error ? error.message : String(error);
     } finally {
@@ -144,6 +162,64 @@ export class Game {
     }
   }
 
+  finance(): Promise<FinanceReport> {
+    return this.#client.finance();
+  }
+
+  // --- saves ---------------------------------------------------------------
+
+  async refreshSaves() {
+    try {
+      this.saves = await this.#client.listSaves();
+    } catch (error) {
+      // A browser with site data blocked cannot list saves at all. Say so once
+      // rather than leaving an empty list that looks like "no saves yet".
+      this.error = error instanceof Error ? error.message : String(error);
+    }
+  }
+
+  async saveTo(slot: string): Promise<boolean> {
+    this.saving = true;
+    try {
+      const meta = await this.#client.writeSlot(slot);
+      await this.refreshSaves();
+      if (!meta.autosave) this.push(`Gespeichert: ${slot}`, 'info');
+      return true;
+    } catch (error) {
+      this.push(`Speichern fehlgeschlagen: ${error instanceof Error ? error.message : error}`, 'bad');
+      return false;
+    } finally {
+      this.saving = false;
+    }
+  }
+
+  async loadFrom(slot: string): Promise<boolean> {
+    this.pause();
+    this.saving = true;
+    try {
+      const { snapshot, catalog } = await this.#client.readSlot(slot);
+      this.snapshot = snapshot;
+      this.catalog = catalog;
+      this.feed = [];
+      this.push(`Spielstand '${slot}' geladen — ${snapshot.date}.`, 'info');
+      return true;
+    } catch (error) {
+      this.push(`Laden fehlgeschlagen: ${error instanceof Error ? error.message : error}`, 'bad');
+      return false;
+    } finally {
+      this.saving = false;
+    }
+  }
+
+  async deleteSave(slot: string) {
+    try {
+      await this.#client.deleteSlot(slot);
+      await this.refreshSaves();
+    } catch (error) {
+      this.push(`Löschen fehlgeschlagen: ${error instanceof Error ? error.message : error}`, 'bad');
+    }
+  }
+
   ingest(events: Event[]) {
     for (const event of events) {
       switch (event.kind) {
@@ -162,6 +238,11 @@ export class Game {
               `Auslastung ${(event.loadFactor * 100).toFixed(0)} %, Ergebnis ${money(event.profit)}`,
             event.profit >= 0 ? 'good' : 'warn',
           );
+          // Fire and forget: the autosave must never make the clock wait, and
+          // a failed one is reported through the feed like any other problem.
+          if (this.autosaveEnabled) {
+            void this.saveTo(`auto-${event.day % AUTOSAVE_SLOTS}`);
+          }
           break;
         case 'cashCritical':
           this.push(`Liquidität negativ: ${money(event.cash)}`, 'bad');
@@ -179,17 +260,6 @@ export class Game {
 
   push(text: string, tone: FeedEntry['tone']) {
     this.feed = [{ id: this.#feedId++, text, tone }, ...this.feed].slice(0, MAX_FEED);
-  }
-
-  async save(): Promise<Uint8Array> {
-    return this.#client.save();
-  }
-
-  async loadSave(bytes: Uint8Array) {
-    const { snapshot, catalog } = await this.#client.loadSave(bytes);
-    this.snapshot = snapshot;
-    this.catalog = catalog;
-    this.push('Spielstand geladen.', 'info');
   }
 
   dispose() {

@@ -92,6 +92,13 @@ pub struct DayLedger {
     pub crew_cost: Money,
     pub airport_fees: Money,
     pub maintenance_cost: Money,
+    /// Cash spent on aircraft. Kept out of `profit()` because buying a fleet
+    /// is investment, not an operating cost - but without it the cash balance
+    /// cannot be reconciled against the result, which is exactly what a
+    /// finance screen is for.
+    pub aircraft_bought: Money,
+    /// Cash received for aircraft sold.
+    pub aircraft_sold: Money,
     pub flights_completed: u32,
     pub passengers: u32,
     pub seats_offered: u32,
@@ -102,8 +109,22 @@ impl DayLedger {
         self.fuel_cost + self.crew_cost + self.airport_fees + self.maintenance_cost
     }
 
+    /// Operating result: what the airline earned by flying, before
+    /// investment.
     pub fn profit(&self) -> Money {
         self.revenue - self.expenses()
+    }
+
+    /// Net investment in the fleet - positive when buying, negative when the
+    /// day's sales outweighed the purchases.
+    pub fn capex(&self) -> Money {
+        self.aircraft_bought - self.aircraft_sold
+    }
+
+    /// The day's actual change in cash. `profit() - capex()` by construction,
+    /// which is the identity the finance screen shows the player.
+    pub fn cash_change(&self) -> Money {
+        self.profit() - self.capex()
     }
 
     pub fn load_factor(&self) -> f32 {

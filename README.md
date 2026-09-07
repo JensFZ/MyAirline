@@ -121,6 +121,47 @@ Densities (row heights, hit targets, type sizes) come from tokens in
 `app/src/lib/design/tokens.css` and switch at the touch breakpoint. A component
 that hard-codes a height is a bug.
 
+## Saves
+
+Named slots, plus five rotating autosaves written at the end of each simulated
+day. The two platforms store them differently but answer the same four
+operations behind `SimTransport`:
+
+- **Desktop and mobile** write files under the app data directory. The webview
+  gets no filesystem permission at all (the capability grants only
+  `core:default`) — saving works because the shell process does it on request,
+  which keeps a compromised page limited to writing its own save files. Slot
+  names are validated in `sim_core::slot`, which is what stops `../` from ever
+  becoming a path.
+- **The browser** uses IndexedDB, because a save is binary and localStorage
+  would mean base64 inside a few megabytes of quota.
+
+Save listings show the airline, in-game date, fleet and cash. That metadata is
+produced by the simulation (`SaveSlotView::describe`) on both platforms rather
+than assembled by each storage layer, so a listing can never disagree with what
+loading the slot actually produces.
+
+`SAVE_VERSION` guards the format. Postcard is positional, so a save from an
+older shape does not fail to parse — it parses into nonsense. Versions below
+`MIN_SUPPORTED_VERSION` are therefore refused outright.
+
+## Finance
+
+The screen is built around one identity the player can check:
+
+```
+starting cash + operating result - fleet investment = cash on hand
+```
+
+`cash_reconciles_with_the_ledger` in `sim-core` asserts exactly that, so the
+screen cannot quietly start showing numbers that do not add up. Aircraft
+purchases are tracked as capex and kept out of the operating result, because
+buying a fleet is investment rather than a cost of flying.
+
+The report is a separate query, not part of the snapshot: the snapshot crosses
+the bridge several times a second while the clock runs, and two years of daily
+ledgers have no business riding along for a screen nobody is looking at.
+
 ## The live map
 
 The second UI mode: a dark full-bleed world map with the management chrome out
@@ -169,11 +210,18 @@ The Android and iOS projects are generated on demand (`pnpm android:init`,
 `pnpm ios:init`) and are not committed; they need the Android SDK/NDK and Xcode
 respectively, so neither has been run on a device yet.
 
-Still open in M2: a finance screen, and save/load in the UI — the save format
-works and is tested on both transports, but no button calls it yet, so a
-campaign cannot be kept.
+M2 is complete: hub, network, fleet, aircraft market, finance, the live map,
+and saves that survive closing the game.
 
-Not yet built: competitors, staff, infrastructure, marketing, suppliers, and the
-deeper financial model. The economy is also not balanced — a ten-year run holds
-97 % load factor because nothing competes for the passengers. The plan that
-covers all of it is in `docs/plan.md`.
+Not yet built: competitors, staff, infrastructure, marketing, suppliers, loans
+and the fuel market. The economy is not balanced yet, and the finance screen
+makes two problems obvious:
+
+- **Airport fees dominate everything.** They are a flat charge per departure,
+  identical for a 70-seat regional jet and a 380-seat wide-body, and they come
+  to about 70 % of operating cost on short routes. The fee needs to scale with
+  aircraft size before any other balancing is worth doing.
+- **Nothing competes for passengers**, so load factor pins near 100 % and the
+  demand model is never really tested.
+
+The plan that covers all of it is in `docs/plan.md`.

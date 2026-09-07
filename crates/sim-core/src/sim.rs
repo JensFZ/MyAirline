@@ -53,6 +53,12 @@ impl Sim {
         Snapshot::of(&self.world)
     }
 
+    /// The finance report. Separate from the snapshot because it carries the
+    /// whole history and is only wanted when someone opens the screen.
+    pub fn finance(&self) -> crate::finance::FinanceReport {
+        crate::finance::FinanceReport::of(&self.world)
+    }
+
     pub fn apply(&mut self, command: Command) -> Vec<Event> {
         let mut events = Vec::new();
         if let Err(reason) = self.dispatch(command, &mut events) {
@@ -128,8 +134,10 @@ impl Sim {
                     .unwrap_or(0.0);
                 // Resale tracks condition, with a fixed haircut for the fact
                 // that it is now a used aircraft.
-                let resale = list_price * 0.72 * (aircraft.condition as f64 / 100.0);
-                self.world.airline.cash += Money::from_f64(resale);
+                let resale =
+                    Money::from_f64(list_price * 0.72 * (aircraft.condition as f64 / 100.0));
+                self.world.airline.cash += resale;
+                self.world.today.aircraft_sold += resale;
                 self.world.aircraft.remove(id);
                 Ok(())
             }
@@ -271,6 +279,7 @@ impl Sim {
             });
         }
         self.world.airline.cash -= price;
+        self.world.today.aircraft_bought += price;
 
         let base = self.world.airline.home_base;
         let serial = self.world.aircraft.len() + 1;

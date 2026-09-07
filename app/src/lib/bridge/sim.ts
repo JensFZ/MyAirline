@@ -13,6 +13,8 @@ import type { Command } from './generated/Command';
 import type { Event } from './generated/Event';
 import type { Snapshot } from './generated/Snapshot';
 import type { Catalog } from './generated/Catalog';
+import type { FinanceReport } from './generated/FinanceReport';
+import type { SaveSlotView } from './generated/SaveSlotView';
 import {
   createTransport,
   type ApplyResult,
@@ -21,7 +23,7 @@ import {
   type SimTransport,
 } from './transport';
 
-export type { Command, Event, Snapshot, Catalog, ApplyResult };
+export type { Command, Event, Snapshot, Catalog, FinanceReport, SaveSlotView, ApplyResult };
 
 export class SimClient {
   #transport: SimTransport;
@@ -52,8 +54,28 @@ export class SimClient {
     return this.#transport.snapshot();
   }
 
+  finance(): Promise<FinanceReport> {
+    return this.#transport.finance();
+  }
+
   save(): Promise<Uint8Array> {
     return this.#transport.save();
+  }
+
+  listSaves(): Promise<SaveSlotView[]> {
+    return this.#transport.listSaves();
+  }
+
+  writeSlot(slot: string): Promise<SaveSlotView> {
+    return this.#transport.writeSlot(slot);
+  }
+
+  readSlot(slot: string): Promise<CampaignStart> {
+    return this.#transport.readSlot(slot);
+  }
+
+  deleteSlot(slot: string): Promise<void> {
+    return this.#transport.deleteSlot(slot);
   }
 
   dispose() {

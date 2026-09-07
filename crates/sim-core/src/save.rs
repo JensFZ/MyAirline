@@ -10,13 +10,14 @@ use serde::{Deserialize, Serialize};
 
 /// Bumped whenever `World`'s serialised shape changes.
 ///
+/// 3 - the day ledger tracks fleet purchases and sales.
 /// 2 - flights carry their endpoints and duration, for the live map.
 /// 1 - initial shape.
-pub const SAVE_VERSION: u16 = 2;
+pub const SAVE_VERSION: u16 = 3;
 
 /// The oldest version this build can still read. Everything from here up must
 /// either deserialise directly or have a migration step in `load`.
-const MIN_SUPPORTED_VERSION: u16 = 2;
+const MIN_SUPPORTED_VERSION: u16 = 3;
 
 const MAGIC: &[u8; 4] = b"AIRL";
 

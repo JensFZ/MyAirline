@@ -98,4 +98,26 @@ impl SimHandle {
     pub fn save(&self) -> Result<Vec<u8>, JsError> {
         save::save(self.sim.world()).map_err(|e| JsError::new(&e.to_string()))
     }
+
+    /// The finance report. A separate call because it carries the whole
+    /// history and is only wanted when someone opens that screen.
+    pub fn finance(&self) -> Result<JsValue, JsError> {
+        to_js(&self.sim.finance())
+    }
+
+    /// Describes the running campaign for a save listing.
+    ///
+    /// The browser stores saves in IndexedDB and cannot read the binary
+    /// format, so it asks the simulation to describe what it is about to
+    /// write. That keeps the listing on both platforms derived from the same
+    /// code rather than from two hand-written summaries.
+    #[wasm_bindgen(js_name = describeSave)]
+    pub fn describe_save(&self, slot: &str, saved_at: f64) -> Result<JsValue, JsError> {
+        let slot = sim_core::validate_slot(slot).map_err(|e| JsError::new(&e.to_string()))?;
+        to_js(&sim_core::SaveSlotView::describe(
+            slot,
+            self.sim.world(),
+            saved_at,
+        ))
+    }
 }

@@ -186,3 +186,50 @@ fn an_unassigned_aircraft_reports_a_null_route() {
     let start = start_campaign(&window);
     assert_eq!(start["snapshot"]["aircraft"][0]["routeId"], Value::Null);
 }
+
+#[test]
+fn the_finance_report_comes_back_over_ipc() {
+    let window = app_window();
+    start_campaign(&window);
+    invoke(
+        &window,
+        "apply_cmd",
+        json!({ "commands": [{ "kind": "skipDay" }] }),
+    )
+    .unwrap();
+
+    let report = invoke(&window, "finance_cmd", json!({})).expect("finance works");
+    assert_eq!(report["days"].as_array().unwrap().len(), 1);
+    assert_eq!(report["lifetime"]["days"], 1);
+    assert!(report["cash"].as_f64().unwrap() > 0.0);
+}
+
+/// The slot name becomes a filename in the shell process, so a name that
+/// escapes the save directory must be refused before it ever reaches the
+/// filesystem.
+#[test]
+fn slot_names_that_escape_the_directory_are_refused() {
+    let window = app_window();
+    start_campaign(&window);
+
+    for bad in ["../escape", "a/b", "..", "", "with space"] {
+        let error = invoke(&window, "write_slot_cmd", json!({ "slot": bad }))
+            .expect_err("should refuse the slot name");
+        assert!(
+            error.as_str().is_some(),
+            "expected a message for slot {bad:?}, got {error:?}"
+        );
+    }
+}
+
+#[test]
+fn reading_a_slot_that_was_never_written_fails_cleanly() {
+    let window = app_window();
+    start_campaign(&window);
+    let error = invoke(&window, "read_slot_cmd", json!({ "slot": "nothinghere" }))
+        .expect_err("should report a missing save");
+    assert!(
+        error.as_str().unwrap().contains("nothinghere"),
+        "message should name the slot: {error:?}"
+    );
+}

@@ -17,6 +17,8 @@
   import Fleet from './screens/Fleet.svelte';
   import Network from './screens/Network.svelte';
   import Market from './screens/Market.svelte';
+  import Finance from './screens/Finance.svelte';
+  import SaveDialog from './screens/SaveDialog.svelte';
   import LiveView from './live/LiveView.svelte';
 
   const game = new Game();
@@ -27,12 +29,14 @@
   /** The live map is a mode, not a screen: it takes the whole window and the
    *  management chrome steps out of the way entirely, as in the reference UI. */
   let liveOpen = $state(false);
+  let savesOpen = $state(false);
 
   const NAV: NavItem[] = [
     { id: 'hub', label: 'Übersicht', icon: '⌂', group: 'betrieb' },
     { id: 'network', label: 'Streckennetz', icon: '⇄', group: 'betrieb' },
     { id: 'fleet', label: 'Flotte', icon: '✈', group: 'betrieb' },
     { id: 'market', label: 'Flugzeugmarkt', icon: '⊕', group: 'wirtschaft' },
+    { id: 'finance', label: 'Finanzen', icon: '€', group: 'wirtschaft' },
   ];
 
   const HINTS = [
@@ -41,6 +45,7 @@
     { keys: 'N', action: 'Tag überspringen' },
     { keys: 'Esc', action: 'Auswahl aufheben' },
     { keys: 'L', action: 'Live-Karte' },
+    { keys: 'S', action: 'Spielstände' },
     { keys: 'Simulation', action: game.backend === 'tauri' ? 'nativ (Shell)' : 'WebAssembly (Worker)' },
   ];
 
@@ -53,10 +58,19 @@
     if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
     if (!started) return;
 
-    if (event.key === 'Escape' && liveOpen) {
-      liveOpen = false;
-      return;
+    if (event.key === 'Escape') {
+      if (savesOpen) {
+        savesOpen = false;
+        return;
+      }
+      if (liveOpen) {
+        liveOpen = false;
+        return;
+      }
     }
+    // The dialog owns the keyboard while it is open, or typing a save name
+    // would also drive the clock.
+    if (savesOpen) return;
     if (event.code === 'Space') {
       event.preventDefault();
       game.toggle();
@@ -64,6 +78,8 @@
       void game.skipDay();
     } else if (event.key.toLowerCase() === 'l') {
       liveOpen = !liveOpen;
+    } else if (event.key.toLowerCase() === 's') {
+      savesOpen = true;
     } else {
       const index = Number(event.key) - 1;
       if (index >= 0 && index < SPEEDS.length) game.setSpeed(SPEEDS[index] as Speed);
@@ -124,6 +140,7 @@
             Tag überspringen
           </button>
           <button class="ctrl wide live" onclick={() => (liveOpen = true)}>Live-Karte</button>
+          <button class="ctrl wide" onclick={() => (savesOpen = true)}>Spielstände</button>
         </div>
       {/snippet}
     </TitleBar>
@@ -155,6 +172,8 @@
           <Network {game} />
         {:else if game.screen === 'market'}
           <Market {game} />
+        {:else if game.screen === 'finance'}
+          <Finance {game} />
         {/if}
       </main>
 
@@ -177,6 +196,10 @@
 
   {#if liveOpen}
     <LiveView {game} onclose={() => (liveOpen = false)} />
+  {/if}
+
+  {#if savesOpen}
+    <SaveDialog {game} onclose={() => (savesOpen = false)} />
   {/if}
 {/if}
 

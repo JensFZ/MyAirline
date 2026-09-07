@@ -11,7 +11,9 @@
 
 use serde::Serialize;
 use sim_core::{Catalog, Content, Event, Sim, Snapshot};
+use std::path::PathBuf;
 use std::sync::Mutex;
+use tauri::Manager;
 
 /// The running campaign, owned by the shell.
 ///
@@ -62,14 +64,54 @@ pub(crate) fn lock(state: &SimState) -> Result<std::sync::MutexGuard<'_, Option<
         .map_err(|_| "simulation state is poisoned - restart the game".to_string())
 }
 
+/// Where saves live: a `saves` directory under the platform's app data path.
+///
+/// The webview never learns this path and has no filesystem permission at all
+/// — the capability grants only `core:default`. Saving happens because the
+/// shell process does it on request, which keeps the blast radius of a
+/// compromised page to "can write its own save files".
+pub(crate) fn saves_dir<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<PathBuf> {
+    let dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| format!("no app data directory: {e}"))?
+        .join("saves");
+    std::fs::create_dir_all(&dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+    Ok(dir)
+}
+
+pub(crate) fn slot_path<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    slot: &str,
+) -> Result<PathBuf> {
+    let slot = sim_core::validate_slot(slot).map_err(|e| e.to_string())?;
+    Ok(saves_dir(app)?.join(format!("{slot}.airl")))
+}
+
+/// File modification time in milliseconds since the epoch, for the save list.
+pub(crate) fn modified_millis(path: &std::path::Path) -> f64 {
+    std::fs::metadata(path)
+        .and_then(|meta| meta.modified())
+        .ok()
+        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|since| since.as_millis() as f64)
+        .unwrap_or(0.0)
+}
+
 /// The invokable commands.
 ///
 /// They live in their own module because `generate_handler!` imports the
 /// macros `#[tauri::command]` generates into the calling scope, which
 /// collides with the functions when both sit in one module.
 pub mod commands {
-    use super::{load_content, lock, ApplyResult, CampaignStart, Result, SimState};
-    use sim_core::{new_campaign, save, Catalog, Command, Date, Sim, Snapshot};
+    use super::{
+        load_content, lock, modified_millis, saves_dir, slot_path, ApplyResult, CampaignStart,
+        Result, SimState,
+    };
+    use sim_core::{
+        finance::FinanceReport, new_campaign, save, Catalog, Command, Date, SaveSlotView, Sim,
+        Snapshot,
+    };
 
     #[tauri::command]
     pub fn new_campaign_cmd(
@@ -156,6 +198,101 @@ pub mod commands {
         let sim = guard.as_ref().ok_or("no campaign loaded")?;
         save::save(sim.world()).map_err(|e| e.to_string())
     }
+
+    #[tauri::command]
+    pub fn finance_cmd(state: tauri::State<'_, SimState>) -> Result<FinanceReport> {
+        let guard = lock(&state)?;
+        let sim = guard.as_ref().ok_or("no campaign loaded")?;
+        Ok(sim.finance())
+    }
+
+    /// Writes the running campaign into a named slot.
+    #[tauri::command]
+    pub fn write_slot_cmd<R: tauri::Runtime>(
+        app: tauri::AppHandle<R>,
+        state: tauri::State<'_, SimState>,
+        slot: String,
+    ) -> Result<SaveSlotView> {
+        let path = slot_path(&app, &slot)?;
+        let guard = lock(&state)?;
+        let sim = guard.as_ref().ok_or("no campaign loaded")?;
+        let bytes = save::save(sim.world()).map_err(|e| e.to_string())?;
+        std::fs::write(&path, &bytes)
+            .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+        Ok(SaveSlotView::describe(
+            &slot,
+            sim.world(),
+            modified_millis(&path),
+        ))
+    }
+
+    #[tauri::command]
+    pub fn read_slot_cmd<R: tauri::Runtime>(
+        app: tauri::AppHandle<R>,
+        state: tauri::State<'_, SimState>,
+        slot: String,
+    ) -> Result<CampaignStart> {
+        let path = slot_path(&app, &slot)?;
+        let bytes = std::fs::read(&path).map_err(|_| format!("no save in slot '{slot}'"))?;
+        let content = load_content()?;
+        let world = save::load(&bytes).map_err(|e| e.to_string())?;
+        let sim = Sim::new(world, content);
+        let start = CampaignStart {
+            snapshot: sim.snapshot(),
+            catalog: Catalog::of(sim.content()),
+        };
+        *lock(&state)? = Some(sim);
+        Ok(start)
+    }
+
+    #[tauri::command]
+    pub fn delete_slot_cmd<R: tauri::Runtime>(
+        app: tauri::AppHandle<R>,
+        slot: String,
+    ) -> Result<()> {
+        let path = slot_path(&app, &slot)?;
+        match std::fs::remove_file(&path) {
+            Ok(()) => Ok(()),
+            // Deleting something that is already gone is the outcome the
+            // caller wanted.
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(format!("cannot delete {}: {e}", path.display())),
+        }
+    }
+
+    /// Lists every save, newest first.
+    ///
+    /// Metadata comes from the saved world itself rather than a sidecar file,
+    /// so a listing can never disagree with what loading the slot produces.
+    #[tauri::command]
+    pub fn list_saves_cmd<R: tauri::Runtime>(
+        app: tauri::AppHandle<R>,
+    ) -> Result<Vec<SaveSlotView>> {
+        let dir = saves_dir(&app)?;
+        let entries = std::fs::read_dir(&dir).map_err(|e| format!("cannot read saves: {e}"))?;
+
+        let mut slots = Vec::new();
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().and_then(|e| e.to_str()) != Some("airl") {
+                continue;
+            }
+            let Some(slot) = path.file_stem().and_then(|s| s.to_str()) else {
+                continue;
+            };
+            // A corrupt or outdated file is skipped, not fatal: one bad save
+            // must not make the whole list unopenable.
+            let Ok(bytes) = std::fs::read(&path) else {
+                continue;
+            };
+            let Ok(world) = save::load(&bytes) else {
+                continue;
+            };
+            slots.push(SaveSlotView::describe(slot, &world, modified_millis(&path)));
+        }
+        slots.sort_by(|a, b| b.saved_at.total_cmp(&a.saved_at));
+        Ok(slots)
+    }
 }
 
 /// Registers the state and every command on a Tauri builder.
@@ -173,5 +310,10 @@ pub fn register<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder
             commands::snapshot_cmd,
             commands::catalog_cmd,
             commands::save_cmd,
+            commands::finance_cmd,
+            commands::write_slot_cmd,
+            commands::read_slot_cmd,
+            commands::delete_slot_cmd,
+            commands::list_saves_cmd,
         ])
 }

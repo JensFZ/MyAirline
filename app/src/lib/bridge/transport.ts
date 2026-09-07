@@ -15,7 +15,10 @@ import type { Command } from './generated/Command';
 import type { Event } from './generated/Event';
 import type { Snapshot } from './generated/Snapshot';
 import type { Catalog } from './generated/Catalog';
+import type { FinanceReport } from './generated/FinanceReport';
+import type { SaveSlotView } from './generated/SaveSlotView';
 import type { WorkerRequest, WorkerResponse } from './worker';
+import * as browserSaves from './browser-saves';
 
 export interface CampaignOptions {
   airline: string;
@@ -42,7 +45,16 @@ export interface SimTransport {
   loadSave(bytes: Uint8Array): Promise<CampaignStart>;
   apply(commands: Command[]): Promise<ApplyResult>;
   snapshot(): Promise<Snapshot>;
+  finance(): Promise<FinanceReport>;
   save(): Promise<Uint8Array>;
+
+  /* Named save slots. Files under the app data directory in the shell,
+     IndexedDB in the browser — the same four operations either way. */
+  listSaves(): Promise<SaveSlotView[]>;
+  writeSlot(slot: string): Promise<SaveSlotView>;
+  readSlot(slot: string): Promise<CampaignStart>;
+  deleteSlot(slot: string): Promise<void>;
+
   dispose(): void;
 }
 
@@ -114,8 +126,34 @@ export class WorkerTransport implements SimTransport {
     return (await this.#send({ op: 'snapshot' })).snapshot!;
   }
 
+  async finance(): Promise<FinanceReport> {
+    return (await this.#send({ op: 'finance' })).finance!;
+  }
+
   async save(): Promise<Uint8Array> {
     return (await this.#send({ op: 'save' })).bytes!;
+  }
+
+  listSaves(): Promise<SaveSlotView[]> {
+    return browserSaves.listSlots();
+  }
+
+  async writeSlot(slot: string): Promise<SaveSlotView> {
+    // The simulation validates the slot name and describes the world; this
+    // side only moves bytes. Describing first means an illegal name is
+    // rejected before anything is written.
+    const meta = (await this.#send({ op: 'describeSave', slot, savedAt: Date.now() })).slot!;
+    const bytes = await this.save();
+    await browserSaves.putSlot(slot, bytes, meta);
+    return meta;
+  }
+
+  async readSlot(slot: string): Promise<CampaignStart> {
+    return this.loadSave(await browserSaves.getSlot(slot));
+  }
+
+  deleteSlot(slot: string): Promise<void> {
+    return browserSaves.deleteSlot(slot);
   }
 
   dispose() {
@@ -166,9 +204,34 @@ export class TauriTransport implements SimTransport {
     return invoke<Snapshot>('snapshot_cmd');
   }
 
+  async finance(): Promise<FinanceReport> {
+    const invoke = await this.#core();
+    return invoke<FinanceReport>('finance_cmd');
+  }
+
   async save(): Promise<Uint8Array> {
     const invoke = await this.#core();
     return Uint8Array.from(await invoke<number[]>('save_cmd'));
+  }
+
+  async listSaves(): Promise<SaveSlotView[]> {
+    const invoke = await this.#core();
+    return invoke<SaveSlotView[]>('list_saves_cmd');
+  }
+
+  async writeSlot(slot: string): Promise<SaveSlotView> {
+    const invoke = await this.#core();
+    return invoke<SaveSlotView>('write_slot_cmd', { slot });
+  }
+
+  async readSlot(slot: string): Promise<CampaignStart> {
+    const invoke = await this.#core();
+    return invoke<CampaignStart>('read_slot_cmd', { slot });
+  }
+
+  async deleteSlot(slot: string): Promise<void> {
+    const invoke = await this.#core();
+    await invoke<null>('delete_slot_cmd', { slot });
   }
 
   dispose() {
