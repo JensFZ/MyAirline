@@ -21,8 +21,12 @@ pub struct Airport {
     pub lon: f32,
     /// Rough yearly passenger potential in millions; scales route demand.
     pub catchment: f32,
-    /// Per-departure handling and landing fee in currency units.
-    pub fee_per_departure: f64,
+    /// Landing and ground-handling charge per tonne of aircraft. Real airport
+    /// tariffs scale with weight, which is why a regional jet and a wide-body
+    /// do not pay the same to use the same runway.
+    pub movement_fee_per_tonne: f64,
+    /// Charge per departing passenger.
+    pub passenger_fee: f64,
     /// Runway length in metres. Aircraft types below this cannot operate here.
     pub runway_m: u32,
 }
@@ -32,6 +36,8 @@ pub struct AircraftType {
     pub id: String,
     pub name: String,
     pub seats: u32,
+    /// Maximum take-off weight in tonnes. Drives the airport movement fee.
+    pub mtow_t: f32,
     pub range_km: f32,
     pub cruise_kmh: f32,
     pub fuel_per_km: f32,

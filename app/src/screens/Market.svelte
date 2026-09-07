@@ -23,6 +23,7 @@
     { key: 'name', label: 'Muster', width: 'minmax(160px, 1.4fr)', priority: 'primary', compare: (a, b) => a.name.localeCompare(b.name) },
     { key: 'seats', label: 'Sitze', width: '80px', align: 'right', priority: 'primary', compare: (a, b) => a.seats - b.seats },
     { key: 'range', label: 'Reichweite', width: '110px', align: 'right', priority: 'secondary', compare: (a, b) => a.rangeKm - b.rangeKm },
+    { key: 'mtow', label: 'Gewicht', width: '100px', align: 'right', priority: 'detail', compare: (a, b) => a.mtowT - b.mtowT, tooltip: 'Maximales Startgewicht. Flughafengebühren werden je Tonne berechnet, ein schwereres Muster kostet also mehr pro Start.' },
     { key: 'cruise', label: 'Geschw.', width: '100px', align: 'right', priority: 'detail', compare: (a, b) => a.cruiseKmh - b.cruiseKmh },
     { key: 'runway', label: 'Piste', width: '90px', align: 'right', priority: 'detail', compare: (a, b) => a.minRunwayM - b.minRunwayM, tooltip: 'Mindestens benötigte Pistenlänge. Kürzere Flughäfen kann das Muster nicht anfliegen.' },
     { key: 'turnaround', label: 'Abfertigung', width: '110px', align: 'right', priority: 'detail', compare: (a, b) => a.turnaroundMin - b.turnaroundMin },
@@ -46,6 +47,8 @@
           <span class="num">{row.seats}</span>
         {:else if column.key === 'range'}
           <span class="num">{row.rangeKm.toFixed(0)} km</span>
+        {:else if column.key === 'mtow'}
+          <span class="num">{row.mtowT.toFixed(0)} t</span>
         {:else if column.key === 'cruise'}
           <span class="num">{row.cruiseKmh.toFixed(0)} km/h</span>
         {:else if column.key === 'runway'}

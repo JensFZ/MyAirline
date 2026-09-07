@@ -214,14 +214,36 @@ M2 is complete: hub, network, fleet, aircraft market, finance, the live map,
 and saves that survive closing the game.
 
 Not yet built: competitors, staff, infrastructure, marketing, suppliers, loans
-and the fuel market. The economy is not balanced yet, and the finance screen
-makes two problems obvious:
+and the fuel market.
 
-- **Airport fees dominate everything.** They are a flat charge per departure,
-  identical for a 70-seat regional jet and a 380-seat wide-body, and they come
-  to about 70 % of operating cost on short routes. The fee needs to scale with
-  aircraft size before any other balancing is worth doing.
-- **Nothing competes for passengers**, so load factor pins near 100 % and the
-  demand model is never really tested.
+The economy is not balanced. **Nothing competes for passengers**, so load
+factor pins near 100 %, fares can be set almost anywhere, and a ten-year run
+compounds to about 24 M a year in profit. The demand model is never really
+tested until there are rivals — which is why competitors come before any
+tuning.
 
-The plan that covers all of it is in `docs/plan.md`.
+### Airport charges
+
+Charges are modelled the way real airport tariffs work, in two parts:
+
+```
+movement fee  = MTOW in tonnes x the airport's rate per tonne   (on departure)
+passenger fee = passengers x the airport's rate per passenger   (on arrival)
+```
+
+They used to be one flat amount per departure, which meant a 70-seat regional
+jet paid exactly what a 380-seat wide-body paid — 5.4 times as much per seat —
+and short routes were structurally unprofitable for reasons that had nothing to
+do with the game. `the_charge_per_seat_no_longer_punishes_small_aircraft`
+guards against that returning.
+
+Airport charges are still the largest single operating line on short regional
+routes, at around half of cost. That is not a bug: it is what short-haul
+economics look like, and the model has no ownership or overhead lines yet to
+sit beside it.
+
+The passenger fee is billed on arrival because that is when this model knows
+the load. Real passenger charges are levied on departure; over a round trip
+both airports collect from both directions, so the airline pays the same.
+
+The plan that covers the rest is in `docs/plan.md`.

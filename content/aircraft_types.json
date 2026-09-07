@@ -1,7 +1,7 @@
 [
-  { "id": "rj-70", "name": "Meridian RJ-70", "seats": 70, "range_km": 2400, "cruise_kmh": 780, "fuel_per_km": 2.4, "min_runway_m": 1800, "price": 28000000, "turnaround_min": 35, "available_from": 1990, "available_until": 2040 },
-  { "id": "nb-150", "name": "Aeris 150", "seats": 150, "range_km": 5600, "cruise_kmh": 840, "fuel_per_km": 3.1, "min_runway_m": 2200, "price": 52000000, "turnaround_min": 45, "available_from": 1988, "available_until": 2045 },
-  { "id": "nb-190", "name": "Aeris 190LR", "seats": 189, "range_km": 6500, "cruise_kmh": 850, "fuel_per_km": 3.4, "min_runway_m": 2400, "price": 64000000, "turnaround_min": 50, "available_from": 1998, "available_until": 2050 },
-  { "id": "wb-280", "name": "Continental 280", "seats": 280, "range_km": 12000, "cruise_kmh": 900, "fuel_per_km": 6.2, "min_runway_m": 3000, "price": 148000000, "turnaround_min": 90, "available_from": 1995, "available_until": 2050 },
-  { "id": "wb-380", "name": "Continental 380X", "seats": 380, "range_km": 14500, "cruise_kmh": 910, "fuel_per_km": 8.1, "min_runway_m": 3300, "price": 232000000, "turnaround_min": 110, "available_from": 2007, "available_until": 2050 }
+  { "id": "rj-70", "name": "Meridian RJ-70", "seats": 70, "mtow_t": 38.0, "range_km": 2400, "cruise_kmh": 780, "fuel_per_km": 2.4, "min_runway_m": 1800, "price": 28000000, "turnaround_min": 35, "available_from": 1990, "available_until": 2040 },
+  { "id": "nb-150", "name": "Aeris 150", "seats": 150, "mtow_t": 78.0, "range_km": 5600, "cruise_kmh": 840, "fuel_per_km": 3.1, "min_runway_m": 2200, "price": 52000000, "turnaround_min": 45, "available_from": 1988, "available_until": 2045 },
+  { "id": "nb-190", "name": "Aeris 190LR", "seats": 189, "mtow_t": 89.0, "range_km": 6500, "cruise_kmh": 850, "fuel_per_km": 3.4, "min_runway_m": 2400, "price": 64000000, "turnaround_min": 50, "available_from": 1998, "available_until": 2050 },
+  { "id": "wb-280", "name": "Continental 280", "seats": 280, "mtow_t": 254.0, "range_km": 12000, "cruise_kmh": 900, "fuel_per_km": 6.2, "min_runway_m": 3000, "price": 148000000, "turnaround_min": 90, "available_from": 1995, "available_until": 2050 },
+  { "id": "wb-380", "name": "Continental 380X", "seats": 380, "mtow_t": 352.0, "range_km": 14500, "cruise_kmh": 910, "fuel_per_km": 8.1, "min_runway_m": 3300, "price": 232000000, "turnaround_min": 110, "available_from": 2007, "available_until": 2050 }
 ]

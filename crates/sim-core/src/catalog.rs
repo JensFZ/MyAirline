@@ -26,7 +26,8 @@ pub struct AirportView {
     pub lat: f32,
     pub lon: f32,
     pub runway_m: u32,
-    pub fee_per_departure: f64,
+    pub movement_fee_per_tonne: f64,
+    pub passenger_fee: f64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -36,6 +37,7 @@ pub struct AircraftTypeView {
     pub id: String,
     pub name: String,
     pub seats: u32,
+    pub mtow_t: f32,
     pub range_km: f32,
     pub cruise_kmh: f32,
     pub price: f64,
@@ -56,7 +58,8 @@ impl Catalog {
                     lat: a.lat,
                     lon: a.lon,
                     runway_m: a.runway_m,
-                    fee_per_departure: a.fee_per_departure,
+                    movement_fee_per_tonne: a.movement_fee_per_tonne,
+                    passenger_fee: a.passenger_fee,
                 })
                 .collect(),
             aircraft_types: content
@@ -65,6 +68,7 @@ impl Catalog {
                     id: t.id.clone(),
                     name: t.name.clone(),
                     seats: t.seats,
+                    mtow_t: t.mtow_t,
                     range_km: t.range_km,
                     cruise_kmh: t.cruise_kmh,
                     price: t.price,

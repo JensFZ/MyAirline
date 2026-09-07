@@ -107,6 +107,27 @@ pub fn allocate_passengers(
         .collect()
 }
 
+/// What the departure airport charges for the movement itself.
+///
+/// Weight-based, the way real airport tariffs work: landing and ground
+/// handling scale with the aircraft, not with the fact that a flight happened.
+/// A flat per-departure charge — what this model used before — makes short
+/// routes with small aircraft structurally unprofitable and, worse, makes a
+/// 70-seat regional jet pay exactly what a 380-seat wide-body pays.
+pub fn movement_fee(mtow_t: f32, fee_per_tonne: f64) -> f64 {
+    mtow_t.max(0.0) as f64 * fee_per_tonne
+}
+
+/// What an airport charges per passenger handled.
+///
+/// Real passenger charges are levied on departure. This model draws the
+/// passenger count when the flight lands, so the charge is booked then and
+/// against the destination — over a round trip both airports collect from both
+/// directions, so the airline pays the same either way.
+pub fn passenger_fee(passengers: u32, fee_per_passenger: f64) -> f64 {
+    passengers as f64 * fee_per_passenger
+}
+
 /// Fuel burn cost for one leg.
 pub fn fuel_cost(distance_km: f32, fuel_per_km: f32, price_per_litre: f64) -> f64 {
     distance_km as f64 * fuel_per_km as f64 * price_per_litre
@@ -146,9 +167,82 @@ mod tests {
             lat,
             lon,
             catchment,
-            fee_per_departure: 3000.0,
+            movement_fee_per_tonne: 20.0,
+            passenger_fee: 16.0,
             runway_m: 3500,
         }
+    }
+
+    /// The regression this formula exists for: the old flat charge billed a
+    /// regional jet and a wide-body identically.
+    #[test]
+    fn a_bigger_aircraft_pays_more_to_use_the_same_airport() {
+        let regional = movement_fee(38.0, 20.0);
+        let widebody = movement_fee(352.0, 20.0);
+        assert!(
+            widebody > regional * 5.0,
+            "a 352 t aircraft ({widebody}) should pay far more than a 38 t one ({regional})"
+        );
+    }
+
+    #[test]
+    fn fees_scale_linearly_and_never_go_negative() {
+        assert_eq!(movement_fee(100.0, 20.0), 2.0 * movement_fee(50.0, 20.0));
+        assert_eq!(movement_fee(-5.0, 20.0), 0.0);
+        assert_eq!(passenger_fee(0, 16.0), 0.0);
+        assert_eq!(passenger_fee(200, 16.0), 3200.0);
+    }
+
+    /// The charge per seat is what the flat fee got wrong.
+    ///
+    /// Under a flat per-departure charge a 70-seat jet paid 5.4 times as much
+    /// per seat as a 380-seat wide-body at the same airport, which made small
+    /// aircraft unusable for reasons that had nothing to do with the game.
+    /// Weight-based charging still costs the wide-body more per seat — heavier
+    /// airframes per seat is real — but the penalty is no longer punitive.
+    #[test]
+    fn the_charge_per_seat_no_longer_punishes_small_aircraft() {
+        let per_tonne = 22.0;
+        let regional_per_seat = movement_fee(38.0, per_tonne) / 70.0;
+        let widebody_per_seat = movement_fee(352.0, per_tonne) / 380.0;
+
+        assert!(
+            regional_per_seat < widebody_per_seat,
+            "regional {regional_per_seat:.2}/seat should not exceed wide-body {widebody_per_seat:.2}/seat"
+        );
+
+        let flat = 4200.0;
+        let old_ratio = (flat / 70.0) / (flat / 380.0);
+        assert!(
+            old_ratio > 5.0,
+            "sanity: the old flat charge was {old_ratio:.1}x worse per seat"
+        );
+    }
+
+    /// A well-loaded short leg at a sensible fare has to earn its keep.
+    ///
+    /// Note what this does *not* assert: that airport charges are a small
+    /// share of cost. On short regional routes they genuinely are the largest
+    /// single line — around half here — and pretending otherwise would be
+    /// wrong. The model just has to leave room above them.
+    #[test]
+    fn a_well_loaded_short_leg_covers_its_costs() {
+        let params = params();
+        let distance = 412.0; // Frankfurt to Hamburg
+        let seats = 70;
+        let passengers = (seats as f32 * 0.85) as u32;
+        let fare = params.reference_fare_per_1000km * (distance as f64 / 1000.0) * 1.25;
+
+        let revenue = passengers as f64 * fare;
+        let operating = movement_fee(38.0, 22.0)
+            + passenger_fee(passengers, 12.0)
+            + fuel_cost(distance, 2.4, params.fuel_price_per_litre)
+            + crew_cost(distance, 780.0, params.crew_cost_per_block_hour);
+
+        assert!(
+            revenue > operating,
+            "a well-loaded leg should cover its costs: {revenue:.0} revenue vs {operating:.0} cost"
+        );
     }
 
     #[test]

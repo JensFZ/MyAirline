@@ -394,9 +394,8 @@ impl Sim {
         let type_id = aircraft.type_id.clone();
         let registration = aircraft.registration.clone();
 
-        // Passengers were drawn at departure and parked in the ledger's
-        // running totals; the fare is booked on arrival so a cancelled flight
-        // never earns.
+        // The load is drawn here rather than at departure, so a flight that
+        // never lands earns nothing and carries nobody.
         let pax = self.pax_for_departure(route_id, seats);
         let revenue = route_price * pax as i64;
 
@@ -422,6 +421,19 @@ impl Sim {
         } else {
             origin
         };
+
+        // The passenger charge is only computable now: the load is drawn on
+        // arrival, so it is billed by the airport the flight landed at. Over a
+        // round trip both ends collect from both directions.
+        let pax_fee = self
+            .content
+            .airport(landed_at.as_str())
+            .map(|airport| sim_econ::passenger_fee(pax, airport.passenger_fee))
+            .unwrap_or(0.0);
+        let pax_fee = Money::from_f64(pax_fee);
+        self.world.airline.cash -= pax_fee;
+        self.world.today.airport_fees += pax_fee;
+
         let aircraft = &mut self.world.aircraft[id];
         aircraft.location = landed_at;
         aircraft.condition = (aircraft.condition - sim_ops::condition_loss(distance)).max(0.0);
@@ -524,7 +536,7 @@ impl Sim {
                 continue;
             }
 
-            let fee = from.fee_per_departure;
+            let fee = sim_econ::movement_fee(aircraft_type.mtow_t, from.movement_fee_per_tonne);
             let fuel = sim_econ::fuel_cost(
                 distance,
                 aircraft.fuel_per_km,
