@@ -16,6 +16,7 @@
 </script>
 
 <script lang="ts" generics="Row extends { id: string }">
+  import Icon from '../art/Icon.svelte';
   /*
    * The workhorse of the whole interface.
    *
@@ -138,7 +139,9 @@
           title={column.tooltip}
           onclick={() => toggleSort(column)}
         >
-          {column.label}{#if sortKey === column.key}<span class="caret">{sortDescending ? '▲' : '▼'}</span>{/if}
+          {column.label}{#if sortKey === column.key}<span
+              class="caret"
+              class:up={sortDescending}><Icon name="expand" size={11} /></span>{/if}
         </button>
       {/each}
     </div>
@@ -245,9 +248,15 @@
   .th.sorted {
     color: #fff;
   }
+  /* The sort caret points down for ascending and flips for descending, so
+     the direction is legible without reading a label. */
   .caret {
+    display: inline-flex;
     margin-left: var(--space-2);
-    font-size: 8px;
+    vertical-align: middle;
+  }
+  .caret.up {
+    transform: rotate(180deg);
   }
 
   .viewport {

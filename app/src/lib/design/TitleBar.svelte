@@ -4,6 +4,7 @@
    * the screen name in the middle, context actions on the right.
    */
   import type { Snippet } from 'svelte';
+  import Crest from '../art/Crest.svelte';
 
   interface Props {
     airline: string;
@@ -17,6 +18,7 @@
 
 <header class="title">
   <span class="identity">
+    <Crest name={airline} size={18} outlined={false} />
     <b>{airline}</b>
     <span class="phase">{phase}</span>
   </span>
@@ -44,7 +46,7 @@
 
   .identity {
     display: flex;
-    align-items: baseline;
+    align-items: center;
     gap: var(--space-3);
     min-width: 0;
   }

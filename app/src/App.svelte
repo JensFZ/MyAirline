@@ -20,6 +20,7 @@
   import Finance from './screens/Finance.svelte';
   import SaveDialog from './screens/SaveDialog.svelte';
   import LiveView from './live/LiveView.svelte';
+  import Icon from './lib/art/Icon.svelte';
 
   const game = new Game();
 
@@ -32,11 +33,11 @@
   let savesOpen = $state(false);
 
   const NAV: NavItem[] = [
-    { id: 'hub', label: 'Übersicht', icon: '⌂', group: 'betrieb' },
-    { id: 'network', label: 'Streckennetz', icon: '⇄', group: 'betrieb' },
-    { id: 'fleet', label: 'Flotte', icon: '✈', group: 'betrieb' },
-    { id: 'market', label: 'Flugzeugmarkt', icon: '⊕', group: 'wirtschaft' },
-    { id: 'finance', label: 'Finanzen', icon: '€', group: 'wirtschaft' },
+    { id: 'hub', label: 'Übersicht', icon: 'hub', group: 'betrieb' },
+    { id: 'network', label: 'Streckennetz', icon: 'network', group: 'betrieb' },
+    { id: 'fleet', label: 'Flotte', icon: 'fleet', group: 'betrieb' },
+    { id: 'market', label: 'Flugzeugmarkt', icon: 'market', group: 'wirtschaft' },
+    { id: 'finance', label: 'Finanzen', icon: 'finance', group: 'wirtschaft' },
   ];
 
   const HINTS = [
@@ -124,8 +125,13 @@
       {#snippet actions()}
         <div class="clock-group">
           <span class="clock num">{game.clock}</span>
-          <button class="ctrl" class:on={!game.paused} onclick={() => game.toggle()}>
-            {game.paused ? '▶' : '❚❚'}
+          <button
+            class="ctrl"
+            class:on={!game.paused}
+            onclick={() => game.toggle()}
+            aria-label={game.paused ? 'Fortsetzen' : 'Pause'}
+          >
+            <Icon name={game.paused ? 'play' : 'pause'} size={14} />
           </button>
           {#each SPEEDS as speed (speed)}
             <button
@@ -137,10 +143,14 @@
             </button>
           {/each}
           <button class="ctrl wide" disabled={game.busy} onclick={() => void game.skipDay()}>
-            Tag überspringen
+            <Icon name="skipDay" size={13} />Tag überspringen
           </button>
-          <button class="ctrl wide live" onclick={() => (liveOpen = true)}>Live-Karte</button>
-          <button class="ctrl wide" onclick={() => (savesOpen = true)}>Spielstände</button>
+          <button class="ctrl wide live" onclick={() => (liveOpen = true)}>
+            <Icon name="airport" size={13} />Live-Karte
+          </button>
+          <button class="ctrl wide" onclick={() => (savesOpen = true)}>
+            <Icon name="save" size={13} />Spielstände
+          </button>
         </div>
       {/snippet}
     </TitleBar>
@@ -289,6 +299,10 @@
   }
 
   .ctrl {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-2);
     min-width: var(--hit-target);
     min-height: calc(var(--hit-target) - 4px);
     padding: 0 var(--space-3);

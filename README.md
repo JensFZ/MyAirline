@@ -155,6 +155,7 @@ natively — but the browser one does.
 cargo test --workspace --exclude airline-shell   # every rule, plus determinism and IPC
 cargo run --release -p sim-testbench -- 10       # ten simulated years, with metrics
 pnpm --dir app check                             # type-check the frontend
+pnpm --dir app test                              # art layer: crest determinism, registries
 pnpm --dir app sim                               # regenerate bridge types and wasm
 pnpm shell:dev                                   # run the desktop app
 pnpm shell:build                                 # package the desktop app
@@ -186,6 +187,43 @@ design constraint rather than a later port. Two rules make that work:
 Densities (row heights, hit targets, type sizes) come from tokens in
 `app/src/lib/design/tokens.css` and switch at the touch breakpoint. A component
 that hard-codes a height is a bug.
+
+## Graphics
+
+The rule is set out in `docs/art-direction.md`: the data surfaces stay sober and
+the comic character lives in a few deliberate slots. Tables, chips and numbers
+carry no illustration; identity and illustration go in panels of their own.
+
+Everything drawn so far is vector, in `app/src/lib/art/`, and inline rather than
+loaded as images — inline SVG inherits `currentColor` and the CSS variables, so
+one definition serves the light management chrome and the dark live theme at
+both densities.
+
+- **`icons.ts` / `Icon.svelte`** — the icon set on a 24 px grid. These replaced
+  the Unicode glyphs the UI used to draw (`⌂ ⇄ ✈ ⊕ €`); a text glyph renders
+  differently on every platform and belongs to whichever font supplied it, so it
+  could never be part of a deliberate look.
+- **`crest.ts` / `Crest.svelte`** — an airline's mark, derived from its name by
+  hash: shape, division, charge and colour pair. Generated rather than drawn
+  because the player names their airline freely, and a player without a mark
+  standing beside eight rivals with one reads as the odd one out. Nothing is
+  stored: the same name yields the same crest in every session, on every
+  platform, in every save format. A test freezes the output for the eight rivals
+  in `content/competitors.json`, because a change to the hash or the palette
+  would silently give every rival in every save a new identity.
+
+Two artboards render the real registries — no second copy of the path data to
+drift — at every size and against every ground the UI actually uses:
+
+```
+http://localhost:5173/artboards/icons.html
+http://localhost:5173/artboards/crests.html
+```
+
+Raster assets (competitor portraits, key art, event images) are not in the
+repository. `docs/art-prompts.md` holds the prompts to generate them and the
+paths to drop them at; every one of those slots has a vector fallback, so the
+game is complete without a single image file and better with them.
 
 ## Saves
 

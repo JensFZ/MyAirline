@@ -1,8 +1,13 @@
 <script module lang="ts">
+  import type { IconName } from '../art/icons';
+
   export interface NavItem {
     id: string;
     label: string;
-    icon: string;
+    /** A name from the icon set, not a character. Text glyphs render
+        differently on every platform and belong to whichever font supplied
+        them, so they can never be part of a deliberate look. */
+    icon: IconName;
     badge?: number;
     /** Items sharing a group are drawn together, with a divider between groups. */
     group: string;
@@ -19,6 +24,7 @@
    * a third of a phone screen.
    */
   import type { Snippet } from 'svelte';
+  import Icon from '../art/Icon.svelte';
 
   interface Props {
     items: NavItem[];
@@ -58,7 +64,7 @@
     <div class="group">
       {#each group.items as item (item.id)}
         <button class="item" class:active={item.id === active} onclick={() => go(item.id)}>
-          <span class="icon" aria-hidden="true">{item.icon}</span>
+          <span class="icon"><Icon name={item.icon} size={17} /></span>
           <span class="label">{item.label}</span>
           {#if item.badge}<span class="badge">{item.badge}</span>{/if}
         </button>
@@ -73,14 +79,14 @@
 <nav class="tabs">
   {#each primary as item (item.id)}
     <button class="tab" class:active={item.id === active} onclick={() => go(item.id)}>
-      <span class="icon" aria-hidden="true">{item.icon}</span>
+      <span class="icon"><Icon name={item.icon} size={19} /></span>
       <span class="tab-label">{item.label}</span>
       {#if item.badge}<span class="badge">{item.badge}</span>{/if}
     </button>
   {/each}
   {#if overflow.length > 0}
     <button class="tab" class:active={sheetOpen} onclick={() => (sheetOpen = !sheetOpen)}>
-      <span class="icon" aria-hidden="true">☰</span>
+      <span class="icon"><Icon name="menu" size={19} /></span>
       <span class="tab-label">Mehr</span>
     </button>
   {/if}
@@ -91,7 +97,7 @@
   <div class="sheet">
     {#each overflow as item (item.id)}
       <button class="sheet-item" class:active={item.id === active} onclick={() => go(item.id)}>
-        <span class="icon" aria-hidden="true">{item.icon}</span>
+        <span class="icon"><Icon name={item.icon} size={19} /></span>
         {item.label}
         {#if item.badge}<span class="badge">{item.badge}</span>{/if}
       </button>
@@ -142,9 +148,10 @@
   }
 
   .icon {
-    width: 15px;
-    text-align: center;
-    font-size: var(--text-md);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 17px;
     flex: none;
   }
 

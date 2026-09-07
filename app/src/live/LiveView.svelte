@@ -19,6 +19,8 @@
     type MapRoute,
   } from '../lib/map/WorldMap.svelte';
   import { bearing, greatCirclePoint } from '../lib/map/projection';
+  import Icon from '../lib/art/Icon.svelte';
+  import Crest from '../lib/art/Crest.svelte';
 
   interface Props {
     game: Game;
@@ -149,8 +151,13 @@
     <span class="date">{snap?.date ?? ''}</span>
     <span class="clock num">{game.clock}</span>
     <div class="speeds">
-      <button class="ctrl" class:on={!game.paused} onclick={() => game.toggle()}>
-        {game.paused ? '▶' : '❚❚'}
+      <button
+        class="ctrl"
+        class:on={!game.paused}
+        onclick={() => game.toggle()}
+        aria-label={game.paused ? 'Fortsetzen' : 'Pause'}
+      >
+        <Icon name={game.paused ? 'play' : 'pause'} size={13} />
       </button>
       {#each SPEEDS as speed (speed)}
         <button
@@ -163,7 +170,7 @@
     <span class="airborne">{airborne} in der Luft</span>
     <span class="spacer"></span>
     <button class="ctrl back" onclick={onclose} aria-label="Zurück zur Verwaltung">
-      ←<span class="back-label"> Verwaltung</span>
+      <Icon name="back" size={14} /><span class="back-label">Verwaltung</span>
     </button>
   </header>
 
@@ -178,10 +185,11 @@
       </div>
 
       {#if panel === 'market'}
-        <ol class="standings">
+        <ol class="standings market">
           {#each market as airline, index (airline.name)}
             <li class:you={airline.player} class:gone={airline.bankrupt}>
               <span class="rank num">{index + 1}</span>
+              <Crest name={airline.name} size={20} />
               <span class="pair">
                 {airline.name}
                 <span class="detail">{airline.detail}</span>
@@ -404,6 +412,17 @@
     gap: var(--space-3);
     padding: var(--space-2) var(--space-4);
     border-bottom: 1px solid rgba(120, 140, 165, 0.1);
+  }
+
+  /* The market panel carries a crest column; the network panel does not. */
+  .standings.market li {
+    grid-template-columns: 18px 20px 1fr auto;
+    gap: var(--space-2);
+  }
+
+  /* The share must not wrap - it is the number the eye scans down. */
+  .standings .num {
+    white-space: nowrap;
   }
 
   .standings li.you {

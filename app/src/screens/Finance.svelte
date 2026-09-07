@@ -17,6 +17,7 @@
   import TabBar from '../lib/design/TabBar.svelte';
   import MiniBar from '../lib/design/MiniBar.svelte';
   import Tooltip from '../lib/design/Tooltip.svelte';
+  import Icon from '../lib/art/Icon.svelte';
 
   interface Props {
     game: Game;
@@ -147,7 +148,7 @@
             <Tooltip
               text="Die Flotte ist die Sicherheit. Was ein Kreditgeber darauf noch vorstreckt, hängt vom Zustand der Flugzeuge und von den bereits laufenden Krediten ab."
             >
-              <span>Freier Rahmen <span class="info">ⓘ</span></span>
+              <span>Freier Rahmen <span class="info"><Icon name="info" size={13} /></span></span>
             </Tooltip>
           </dt>
           <dd class="num">{money(report.debt.headroom)}</dd>
@@ -210,7 +211,7 @@
             <Tooltip
               text="Zinsen auf laufende Kredite. Eine Finanzierungs-, keine Betriebskosten — deshalb unterhalb des Betriebsergebnisses."
             >
-              <span>Zinsaufwand <span class="info">ⓘ</span></span>
+              <span>Zinsaufwand <span class="info"><Icon name="info" size={13} /></span></span>
             </Tooltip>
           </dt>
           <dd class="num" class:negative={current.interest > 0}>{money(-current.interest)}</dd>
@@ -219,7 +220,7 @@
             <Tooltip
               text="Käufe minus Verkäufe von Flugzeugen. Zählt nicht zum Betriebsergebnis, verändert aber den Kassenstand."
             >
-              <span>Flotteninvestition <span class="info">ⓘ</span></span>
+              <span>Flotteninvestition <span class="info"><Icon name="info" size={13} /></span></span>
             </Tooltip>
           </dt>
           <dd class="num" class:negative={current.capex > 0}>{money(-current.capex)}</dd>
@@ -275,7 +276,7 @@
           <dd><MiniBar value={current.loadFactor} label={`${(current.loadFactor * 100).toFixed(1)}%`} /></dd>
           <dt>
             <Tooltip text="Erlös je Passagier. Zeigt, ob die Preise tragen — unabhängig davon, wie viel geflogen wurde.">
-              <span>Erlös/Passagier <span class="info">ⓘ</span></span>
+              <span>Erlös/Passagier <span class="info"><Icon name="info" size={13} /></span></span>
             </Tooltip>
           </dt>
           <dd class="num">{money(current.yieldPerPassenger)}</dd>
@@ -484,6 +485,8 @@
   }
 
   .info {
+    display: inline-flex;
+    vertical-align: -2px;
     color: var(--link);
     cursor: help;
   }

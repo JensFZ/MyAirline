@@ -1,0 +1,61 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Icons</title>
+<!--
+  Artboard for the icon set. Open http://localhost:5173/artboards/icons.html
+  while the dev server runs.
+
+  It imports the real registry, so what is on screen is what the UI draws -
+  there is no second copy of the path data to drift. Every icon is shown at the
+  four sizes the UI actually uses and against the three grounds it actually
+  sits on, because an icon that only works at 48 px on white is not finished.
+-->
+<style>
+  body { margin: 0; font: 13px system-ui; background: #e8e6e0; color: #1d1c19; }
+  h2 { font-size: 12px; margin: 16px 12px 8px; text-transform: uppercase; letter-spacing: .08em; color: #6b6862; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 4px; padding: 0 12px 16px; }
+  .cell { background: #f6f5f1; border: 1px solid #cdcac2; padding: 8px; display: flex; flex-direction: column; gap: 6px; align-items: center; }
+  .row { display: flex; align-items: center; gap: 10px; }
+  code { font-size: 11px; color: #6b6862; }
+  .dark { background: #26262a; color: #d7d5cf; }
+  .dark .cell { background: #17171a; border-color: #3a3a40; }
+  .dark code { color: #8b8983; }
+  .accent .cell { background: #c1272d; color: #fff; border-color: #c1272d; }
+  .accent code { color: #ffd9da; }
+</style>
+<h2>Hell — Management-Theme</h2>
+<div class="grid" id="light"></div>
+<div class="dark"><h2>Dunkel — Live-Theme</h2><div class="grid" id="dark"></div></div>
+<div class="accent"><h2>Aktiv — Navigation</h2><div class="grid" id="accent"></div></div>
+<script type="module">
+  import { icons } from '/src/lib/art/icons.ts';
+
+  // Mirrors Icon.svelte. Kept in step by eye, not by import, because the
+  // component is Svelte and this page is plain HTML.
+  const strokeFor = (size) => (size >= 20 ? 1.8 : size >= 15 ? 1.95 : 2.2);
+
+  function svg(def, size) {
+    const p = [];
+    for (const d of def.s ?? []) p.push(`<path d="${d}"/>`);
+    for (const [cx, cy, r] of def.c ?? []) p.push(`<circle cx="${cx}" cy="${cy}" r="${r}"/>`);
+    for (const [x, y, w, h, rx] of def.r ?? [])
+      p.push(`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${rx}"/>`);
+    for (const d of def.f ?? []) p.push(`<path d="${d}" fill="currentColor" stroke="none"/>`);
+    for (const [cx, cy, r] of def.fc ?? [])
+      p.push(`<circle cx="${cx}" cy="${cy}" r="${r}" fill="currentColor" stroke="none"/>`);
+    for (const [x, y, w, h, rx] of def.fr ?? [])
+      p.push(`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${rx}" fill="currentColor" stroke="none"/>`);
+    return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none"
+      stroke="currentColor" stroke-width="${strokeFor(size)}" stroke-linecap="round"
+      stroke-linejoin="round">${p.join('')}</svg>`;
+  }
+
+  const cells = Object.entries(icons)
+    .map(
+      ([name, def]) =>
+        `<div class="cell"><div class="row">${svg(def, 48)}${svg(def, 24)}${svg(def, 18)}${svg(def, 15)}</div><code>${name}</code></div>`,
+    )
+    .join('');
+
+  for (const id of ['light', 'dark', 'accent']) document.getElementById(id).innerHTML = cells;
+</script>

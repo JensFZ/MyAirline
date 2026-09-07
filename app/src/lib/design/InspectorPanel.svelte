@@ -5,6 +5,7 @@
    * turns into stack navigation rather than shrinking to unreadability.
    */
   import type { Snippet } from 'svelte';
+  import Icon from '../art/Icon.svelte';
 
   interface Props {
     title: string;
@@ -20,7 +21,9 @@
 
 <aside class="inspector" class:open>
   <header class="head">
-    <button class="back" onclick={() => onclose?.()} aria-label="Zurück">←</button>
+    <button class="back" onclick={() => onclose?.()} aria-label="Zurück">
+      <Icon name="back" size={17} />
+    </button>
     <div class="labels">
       <b>{title}</b>
       {#if subtitle}<span class="sub">{subtitle}</span>{/if}
@@ -78,7 +81,6 @@
     display: none;
     background: none;
     border: none;
-    font-size: var(--text-lg);
     cursor: pointer;
     min-width: var(--hit-target);
   }

@@ -9,6 +9,7 @@
   import MiniBar from '../lib/design/MiniBar.svelte';
   import StatChip from '../lib/design/StatChip.svelte';
   import Tooltip from '../lib/design/Tooltip.svelte';
+  import Icon from '../lib/art/Icon.svelte';
 
   interface Props {
     game: Game;
@@ -94,7 +95,7 @@
           <Tooltip
             text="Erlöse werden bei der Landung gebucht, Kosten beim Abflug. Ein Flug, der nicht startet, verdient nichts und kostet nichts."
           >
-            <span class="info">ⓘ</span>
+            <span class="info"><Icon name="info" size={13} /></span>
           </Tooltip>
         </h3>
         <dl class="ledger">
@@ -215,6 +216,8 @@
   }
 
   .info {
+    display: inline-flex;
+    vertical-align: -2px;
     color: var(--link);
     cursor: help;
   }
