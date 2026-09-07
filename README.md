@@ -77,6 +77,26 @@ Personalities differ by what they charge, what return they demand before
 opening a route, how long they give a bad one, and how strongly they favour
 their own hub — not by following different scripts.
 
+**Ranking candidates.** A rival scores every city pair it could open as a
+return on the daily cost and the aircraft the route would need, then takes the
+best one it can pay for. The score is a ratio, so it should not care about
+distance in itself — but it quietly did, through the fare curve. Measured at
+the start of a campaign, best score per distance band:
+
+| band | <700 km | 700–1500 | 1500–3000 | 3000–6000 | >6000 |
+|---|---|---|---|---|---|
+| best score | 1.55 | 1.49 | 1.40 | 1.49 | 1.17 |
+
+`the_candidate_ranking_does_not_favour_distance` holds the spread inside a
+factor of two, and `a_players_route_ranks_among_a_rivals_best_options` checks
+that a well-priced pair on a rival's doorstep lands in its top third rather
+than being buried.
+
+Routes already held are scored the same way as candidates, so a full airline
+can trade its weakest route for a clearly better one. Without that, networks
+freeze the moment they fill up, and a market that has stopped moving is not
+competition.
+
 ### The demand model
 
 Two steps, the way real traffic forecasting works. A gravity model gives the
@@ -243,15 +263,26 @@ and saves that survive closing the game.
 Not yet built: staff, infrastructure, marketing, suppliers, loans and the fuel
 market.
 
-Competitors exist and the market is genuinely shared, but they do not yet
-reliably attack the player. In the test bench's scenario the rivals build
-14-route networks, trade routes, and two of eight go bankrupt — while never
-choosing either of the player's two city pairs, so a passive player still
-compounds to about 24 M a year. The mechanism is tested directly
-(`a_rival_on_the_same_pair_takes_passengers`); what is missing is the
-behaviour that makes them pick a fat, lightly-served pair over the many
-alternatives they can see. That is the next thing to tune, and until it lands
-the economy cannot be balanced honestly.
+Competitors exist, the market is genuinely shared, and the ranking now rates
+the player's own routes highly — after three simulated years the player's
+Frankfurt–Hamburg pair is the **single best opportunity** Hanseatic Air can
+see, out of 81. It still does not take it, and the reason is no longer the
+scoring:
+
+> Hanseatic Air holds 26.8 M in cash, keeps 8 M back, and the aircraft that
+> route needs costs 64 M.
+
+Rivals turn their capital into aircraft and then cannot buy another until they
+have earned one outright. There is no financing in the model, so an airline
+that is asset-rich and cash-poor simply stops expanding — which is exactly the
+state the ones nearest the player end up in. **Loans are the missing piece**,
+and they are already on the M3 list.
+
+So a passive player still compounds to about 24 M a year. The competition
+mechanism itself is tested directly
+(`a_rival_on_the_same_pair_takes_passengers`,
+`undercutting_a_rival_wins_passengers_back`): the moment a rival is on the
+pair, share moves.
 
 ### Airport charges
 

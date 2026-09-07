@@ -25,7 +25,7 @@ pub const REVIEW_INTERVAL_DAYS: u32 = 7;
 
 /// The most routes any rival will hold. Without a cap the expansionist grows
 /// until the candidate list runs out, which is not a strategy.
-const MAX_AI_ROUTES: usize = 14;
+const MAX_AI_ROUTES: usize = 20;
 
 /// Airports a rival will open routes from: its base plus the busiest few it
 /// already serves. Capped because every extra origin multiplies the candidate
@@ -184,6 +184,39 @@ pub fn allocate_day(world: &mut World, content: &Content) {
     }
 }
 
+/// One candidate as the review sees it, with the score it would be judged by.
+/// For diagnostics and calibration only - the game itself never calls this.
+#[doc(hidden)]
+pub struct Candidate {
+    pub option: MarketOption,
+    pub plan: RoutePlan,
+    pub score: f64,
+}
+
+/// Every option a rival could take right now, scored. Lets the test bench show
+/// where the ranking actually sits instead of leaving it to be guessed at.
+#[doc(hidden)]
+pub fn candidate_report(world: &World, content: &Content, index: usize) -> Vec<Candidate> {
+    let personality = world.competitors[index].personality;
+    let (options, plans) = market_options(world, content, index);
+    options
+        .into_iter()
+        .zip(plans)
+        .map(|(option, plan)| {
+            let score = sim_ai::opportunity_score(
+                personality,
+                &option,
+                sim_econ::reference_fare(option.distance_km, &content.economy),
+            );
+            Candidate {
+                option,
+                plan,
+                score,
+            }
+        })
+        .collect()
+}
+
 /// Books a rival's day: what it carried, earned and spent.
 pub fn settle_competitors(world: &mut World, content: &Content) {
     for airline in world.competitors.iter_mut() {
@@ -281,7 +314,7 @@ pub fn review_competitors(world: &mut World, content: &Content) {
             continue;
         }
 
-        let reports = route_reports(&world.competitors[index], day);
+        let reports = route_reports(world, content, index, day);
         let (options, plans) = market_options(world, content, index);
         let situation = Situation {
             personality: world.competitors[index].personality,
@@ -303,25 +336,117 @@ pub fn review_competitors(world: &mut World, content: &Content) {
     }
 }
 
-fn route_reports(airline: &Competitor, day: u32) -> Vec<RouteReport> {
+/// How each held route looks at review time, including what it would score if
+/// it were being considered today. That last part is what lets an airline
+/// compare what it has with what it could have, on one scale.
+fn route_reports(world: &World, content: &Content, index: usize, day: u32) -> Vec<RouteReport> {
+    let airline = &world.competitors[index];
     airline
         .routes
         .iter()
         .enumerate()
-        .map(|(index, route)| RouteReport {
-            index,
-            distance_km: route.distance_km,
-            price: route.price.units(),
-            load_factor: if route.window_seats == 0 {
+        .map(|(route_index, route)| {
+            let load_factor = if route.window_seats == 0 {
                 0.0
             } else {
                 route.window_passengers as f32 / route.window_seats as f32
-            },
-            profit: route.window_profit.units(),
-            age_days: day.saturating_sub(route.opened_day),
-            touches_base: route.origin == airline.base || route.destination == airline.base,
+            };
+            RouteReport {
+                index: route_index,
+                distance_km: route.distance_km,
+                price: route.price.units(),
+                load_factor,
+                profit: route.window_profit.units(),
+                age_days: day.saturating_sub(route.opened_day),
+                touches_base: route.origin == airline.base || route.destination == airline.base,
+                score: held_score(world, content, index, route),
+            }
         })
         .collect()
+}
+
+/// Scores a route the airline already flies exactly as a candidate would be
+/// scored, so the two are comparable.
+fn held_score(world: &World, content: &Content, index: usize, route: &AiRoute) -> f64 {
+    let airline = &world.competitors[index];
+    let (Some(from), Some(to)) = (
+        content.airport(route.origin.as_str()),
+        content.airport(route.destination.as_str()),
+    ) else {
+        return 0.0;
+    };
+    let Some(aircraft_type) = content.aircraft_type(&route.type_id) else {
+        return 0.0;
+    };
+
+    let date = world.date();
+    let demand = sim_econ::base_daily_demand(
+        from,
+        to,
+        route.distance_km,
+        &content.economy,
+        date.weekday(),
+        date.month,
+    );
+
+    // Everyone else on the pair - the airline does not compete with itself.
+    let key = pair_key(route.origin, route.destination);
+    let mut rivals = 0u32;
+    let mut charged = 0.0;
+    for (_, player_route) in world.routes.iter() {
+        if player_route.active && pair_key(player_route.origin, player_route.destination) == key {
+            rivals += 1;
+            charged += player_route.price.units();
+        }
+    }
+    for (other, competitor) in world.competitors.iter().enumerate() {
+        if other == index {
+            continue;
+        }
+        for other_route in &competitor.routes {
+            if pair_key(other_route.origin, other_route.destination) == key {
+                rivals += 1;
+                charged += other_route.price.units();
+            }
+        }
+    }
+
+    let flights = route.daily_frequency * 2;
+    let per_leg = sim_econ::fuel_cost(
+        route.distance_km,
+        aircraft_type.fuel_per_km,
+        content.economy.fuel_price_per_litre,
+    ) + sim_econ::crew_cost(
+        route.distance_km,
+        aircraft_type.cruise_kmh,
+        content.economy.crew_cost_per_block_hour,
+    ) + sim_econ::movement_fee(aircraft_type.mtow_t, from.movement_fee_per_tonne);
+    let daily_seats = route.daily_seats();
+    let expected = demand.min(daily_seats as f64);
+    let daily_cost = per_leg * flights as f64
+        + sim_econ::passenger_fee(expected as u32, to.passenger_fee)
+        + aircraft_type.price * content.economy.daily_maintenance_rate;
+
+    let option = MarketOption {
+        index: 0,
+        distance_km: route.distance_km,
+        demand,
+        incumbents: rivals,
+        incumbent_price: if rivals == 0 {
+            None
+        } else {
+            Some(charged / rivals as f64)
+        },
+        touches_base: route.origin == airline.base || route.destination == airline.base,
+        daily_cost,
+        capex: aircraft_type.price,
+        daily_seats,
+    };
+    sim_ai::opportunity_score(
+        airline.personality,
+        &option,
+        sim_econ::reference_fare(route.distance_km, &content.economy),
+    )
 }
 
 /// What opening a candidate would actually mean: which airport, which
@@ -812,6 +937,93 @@ mod tests {
         let rival = &sim.world().competitors[0];
         assert!(rival.bankrupt);
         assert!(rival.routes.is_empty(), "a bankrupt airline stops flying");
+    }
+
+    /// Short routes have to be able to win the ranking against long ones.
+    ///
+    /// The candidate score is a ratio, so it should not care about distance in
+    /// itself - but it quietly did: with a linear fare curve a 5000 km ticket
+    /// was worth five 1000 km ones, and every airline ended up flying nothing
+    /// but long-haul. This pins the distribution at the start of a campaign,
+    /// where every rival is in the same state.
+    #[test]
+    fn the_candidate_ranking_does_not_favour_distance() {
+        let content = Content::embedded().unwrap();
+        let sim = campaign();
+
+        // Best score per distance band, across every rival.
+        let bands = [(0.0, 700.0), (700.0, 1500.0), (1500.0, 3000.0), (3000.0, 6000.0)];
+        let mut best = [0.0f64; 4];
+        for index in 0..sim.world().competitors.len() {
+            for candidate in candidate_report(sim.world(), &content, index) {
+                for (band, range) in bands.iter().enumerate() {
+                    if candidate.option.distance_km >= range.0 && candidate.option.distance_km < range.1
+                    {
+                        best[band] = best[band].max(candidate.score);
+                    }
+                }
+            }
+        }
+
+        assert!(
+            best.iter().all(|score| *score > 0.0),
+            "every distance band should offer something worth flying: {best:?}"
+        );
+        let high = best.iter().cloned().fold(f64::MIN, f64::max);
+        let low = best.iter().cloned().fold(f64::MAX, f64::min);
+        assert!(
+            high / low < 2.0,
+            "the best short route should be within a factor of two of the best long one: {best:?}"
+        );
+    }
+
+    /// The player's own routes have to be worth attacking, or competition can
+    /// only ever happen somewhere the player is not.
+    #[test]
+    fn a_players_route_ranks_among_a_rivals_best_options() {
+        let content = Content::embedded().unwrap();
+        let mut sim = campaign();
+        // Hamburg is Hanseatic Air's base, so it is the rival that could fly
+        // this pair. Price it the way a player who has noticed the demand
+        // would.
+        sim.apply(Command::OpenRoute {
+            origin: "EDDF".into(),
+            destination: "EDDH".into(),
+            price: 119.0,
+            daily_frequency: 4,
+        });
+        let snap = sim.snapshot();
+        sim.apply(Command::AssignAircraft {
+            aircraft_id: snap.aircraft[0].id.clone(),
+            route_id: snap.routes[0].id.clone(),
+        });
+
+        let hanseatic = sim
+            .world()
+            .competitors
+            .iter()
+            .position(|c| c.base == AirportId::new("EDDH"))
+            .expect("a rival based in Hamburg");
+
+        let mut candidates = candidate_report(sim.world(), &content, hanseatic);
+        candidates.sort_by(|a, b| b.score.total_cmp(&a.score));
+        let rank = candidates
+            .iter()
+            .position(|candidate| {
+                candidate.plan.destination == AirportId::new("EDDF")
+                    || candidate.plan.origin == AirportId::new("EDDF")
+            })
+            .expect("the player's pair should be a candidate at all");
+
+        // The top third, not the top spot: the rival has dozens of options and
+        // only opens one per review. What matters is that the player's pair
+        // competes for that slot rather than being buried.
+        assert!(
+            rank < candidates.len() / 3,
+            "a well-priced pair on the rival's doorstep ranked {} of {}",
+            rank + 1,
+            candidates.len()
+        );
     }
 
     #[test]

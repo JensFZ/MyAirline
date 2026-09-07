@@ -113,6 +113,11 @@ pub struct RouteReport {
     pub age_days: u32,
     /// Whether the route starts or ends at the airline's base.
     pub touches_base: bool,
+    /// What this route would score if it were being considered today, on the
+    /// same scale `opportunity_score` puts candidates on. Comparing a held
+    /// route with a candidate is only meaningful if both are measured the same
+    /// way.
+    pub score: f64,
 }
 
 /// A city pair the airline does not serve yet.
@@ -160,6 +165,11 @@ pub struct Situation {
     pub route_count: usize,
 }
 
+/// How much better a candidate must score than the weakest route already held
+/// before a full airline trades one for the other. Without the margin a full
+/// network would churn on every review.
+const SWAP_ADVANTAGE: f64 = 1.25;
+
 /// The fare this personality wants on a route, given how full it is running.
 ///
 /// The load-factor nudge is what makes rivals responsive: an airline running
@@ -167,10 +177,14 @@ pub struct Situation {
 /// bounded so a price war cannot spiral to zero.
 pub fn target_price(personality: Personality, reference_fare: f64, load_factor: f32) -> f64 {
     let base = reference_fare * personality.price_bias();
+    // A route running full is under-priced, and timidly so at 6 %: an airline
+    // that never discovers what its full aircraft are worth cannot fund the
+    // next one, which is how rivals shrink out of the market while a player
+    // charging well above the reference fare fills every seat.
     let nudge = match load_factor {
-        l if l > 0.92 => 1.06,
-        l if l > 0.80 => 1.02,
-        l if l < 0.45 => 0.90,
+        l if l > 0.92 => 1.18,
+        l if l > 0.80 => 1.06,
+        l if l < 0.45 => 0.88,
         l if l < 0.62 => 0.96,
         _ => 1.0,
     };
@@ -254,11 +268,14 @@ pub fn decide(
             }
             if room {
                 decisions.push(Decision::Open { option });
-            } else if let Some(weakest) = weakest_losing_route(routes, &closing) {
-                // A full airline can still trade up, but only against a route
-                // that is actually failing. Comparing a candidate's score with
-                // a held route's realised return directly would be false
-                // precision: the two are not on the same scale.
+            } else if let Some(weakest) = weakest_held(routes, &closing) {
+                // A full airline trades up when the newcomer is clearly better
+                // than the weakest thing it holds. Both sides are scored the
+                // same way, so the comparison means something - and the margin
+                // stops an airline churning its network every review.
+                if score < weakest.score * SWAP_ADVANTAGE {
+                    return decisions;
+                }
                 decisions.push(Decision::Close {
                     route: weakest.index,
                 });
@@ -273,15 +290,12 @@ pub fn decide(
     decisions
 }
 
-/// The worst loss-making route still held, if there is one.
-fn weakest_losing_route<'a>(
-    routes: &'a [RouteReport],
-    closing: &[usize],
-) -> Option<&'a RouteReport> {
+/// The weakest route still held, by the same measure candidates are judged by.
+fn weakest_held<'a>(routes: &'a [RouteReport], closing: &[usize]) -> Option<&'a RouteReport> {
     routes
         .iter()
-        .filter(|route| !closing.contains(&route.index) && route.profit < 0.0)
-        .min_by(|a, b| a.profit.total_cmp(&b.profit))
+        .filter(|route| !closing.contains(&route.index))
+        .min_by(|a, b| a.score.total_cmp(&b.score))
 }
 
 /// How attractive an unserved city pair looks, roughly normalised so 1.0 is a
@@ -357,6 +371,7 @@ mod tests {
             profit,
             age_days,
             touches_base: true,
+            score: 0.5,
         }
     }
 
@@ -645,6 +660,7 @@ mod swap_tests {
             profit,
             age_days: 5,
             touches_base: true,
+            score: if profit > 0.0 { 0.9 } else { 0.0 },
         }
     }
 

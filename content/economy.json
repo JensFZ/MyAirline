@@ -39,5 +39,5 @@
   "daily_maintenance_rate": 4.5e-05,
   "reference_fare_base": 20.0,
   "reference_fare_rate": 0.75,
-  "reference_fare_exponent": 0.72
+  "reference_fare_exponent": 0.7
 }

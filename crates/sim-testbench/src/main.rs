@@ -43,6 +43,112 @@ fn keep_the_fleet_flying(sim: &mut sim_core::Sim) {
     }
 }
 
+/// Prints how a rival ranks its options, bucketed by distance.
+///
+/// Calibration is guesswork without this: the question is never "does the AI
+/// expand" but "which candidates win the ranking", and the answer is a
+/// distribution, not a single number.
+fn print_candidate_scores(sim: &sim_core::Sim, airline: usize) {
+    let content = sim_content::Content::embedded().expect("content");
+    let mut candidates = sim_core::market::candidate_report(sim.world(), &content, airline);
+    candidates.sort_by(|a, b| b.score.total_cmp(&a.score));
+
+    let name = &sim.world().competitors[airline].name;
+    println!();
+    println!(
+        "candidate ranking for {name} ({} options)",
+        candidates.len()
+    );
+    println!(
+        "{:>6}  {:>8}  {:>8}  {:>7}  {:>11}  {:>11}  {:>7}  pair",
+        "km", "demand", "seats", "rivals", "daily cost", "capex", "score"
+    );
+    for candidate in candidates.iter().take(12) {
+        println!(
+            "{:>6.0}  {:>8.0}  {:>8}  {:>7}  {:>11.0}  {:>11.0}  {:>7.3}  {}-{}",
+            candidate.option.distance_km,
+            candidate.option.demand,
+            candidate.option.daily_seats,
+            candidate.option.incumbents,
+            candidate.option.daily_cost,
+            candidate.option.capex,
+            candidate.score,
+            candidate.plan.origin,
+            candidate.plan.destination,
+        );
+    }
+
+    // The distribution is the point: if every top score is long-haul, short
+    // routes are not competing, whatever the individual numbers say.
+    let mut buckets = [(0usize, 0.0f64); 5];
+    for candidate in &candidates {
+        let bucket = match candidate.option.distance_km {
+            d if d < 700.0 => 0,
+            d if d < 1500.0 => 1,
+            d if d < 3000.0 => 2,
+            d if d < 6000.0 => 3,
+            _ => 4,
+        };
+        buckets[bucket].0 += 1;
+        buckets[bucket].1 = buckets[bucket].1.max(candidate.score);
+    }
+    println!();
+    println!(
+        "{:>14}  {:>7}  {:>10}",
+        "distance band", "options", "best score"
+    );
+    for (label, (count, best)) in ["<700", "700-1500", "1500-3000", "3000-6000", ">6000"]
+        .iter()
+        .zip(buckets)
+    {
+        println!("{label:>14}  {count:>7}  {best:>10.3}");
+    }
+}
+
+/// Where the player's own city pairs sit in each rival's ranking.
+///
+/// The number that actually answers "will the player be attacked": a pair that
+/// never reaches the top of anyone's list will never be entered, however good
+/// its score looks in isolation.
+fn print_player_pair_ranks(sim: &sim_core::Sim) {
+    let content = sim_content::Content::embedded().expect("content");
+    let snapshot = sim.snapshot();
+    println!();
+    println!("where the player's pairs rank in each rival's list");
+    for (index, airline) in sim.world().competitors.iter().enumerate() {
+        if airline.bankrupt {
+            continue;
+        }
+        let mut candidates = sim_core::market::candidate_report(sim.world(), &content, index);
+        candidates.sort_by(|a, b| b.score.total_cmp(&a.score));
+        let total = candidates.len();
+
+        for route in &snapshot.routes {
+            let found = candidates.iter().position(|candidate| {
+                let a = candidate.plan.origin.to_string();
+                let b = candidate.plan.destination.to_string();
+                (a == route.origin && b == route.destination)
+                    || (a == route.destination && b == route.origin)
+            });
+            match found {
+                Some(rank) => println!(
+                    "  {:<20} {}-{}  rank {}/{}  score {:.3}",
+                    airline.name,
+                    route.origin,
+                    route.destination,
+                    rank + 1,
+                    total,
+                    candidates[rank].score
+                ),
+                None => println!(
+                    "  {:<20} {}-{}  not a candidate (already flown, or unreachable)",
+                    airline.name, route.origin, route.destination
+                ),
+            }
+        }
+    }
+}
+
 fn main() {
     let mut args = std::env::args().skip(1);
     let years: u32 = args.next().and_then(|a| a.parse().ok()).unwrap_or(10);
@@ -158,6 +264,13 @@ fn main() {
         println!("{:<20} {}", airline.name, pairs.join(" "));
     }
     println!("contested routes (marked *): {contested}");
+
+    if std::env::args().any(|arg| arg == "--scores") {
+        for airline in 0..sim.world().competitors.len() {
+            print_candidate_scores(&sim, airline);
+        }
+        print_player_pair_ranks(&sim);
+    }
 
     let elapsed = started.elapsed();
     let per_day_ms = elapsed.as_secs_f64() * 1000.0 / total_days as f64;
