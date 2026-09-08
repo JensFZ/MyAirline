@@ -12,6 +12,7 @@
   import MiniBar from '../lib/design/MiniBar.svelte';
   import InspectorPanel from '../lib/design/InspectorPanel.svelte';
   import Aircraft from '../lib/art/Aircraft.svelte';
+  import Icon from '../lib/art/Icon.svelte';
 
   interface Props {
     game: Game;
@@ -39,6 +40,12 @@
     maintenance: 'Wartung',
   };
 
+  /* Where the drawing starts warning rather than just fading. Well above the
+   * 25 % floor at which the simulation refuses to let an aircraft depart, so
+   * the badge is a prompt to act and not a report that it is already too
+   * late. */
+  const WARN_CONDITION = 45;
+
   const columns: Column<AircraftView>[] = [
     { key: 'art', label: '', width: '60px', priority: 'primary' },
     { key: 'registration', label: 'Kennung', width: '110px', priority: 'primary', compare: (a, b) => a.registration.localeCompare(b.registration) },
@@ -62,13 +69,19 @@
     >
       {#snippet cell(row, column)}
         {#if column.key === 'art'}
-          <Aircraft
-            typeId={row.typeId}
-            seats={row.seats}
-            width={56}
-            detail="inline"
-            airline={snap?.airlineName}
-          />
+          <span class="art">
+            <Aircraft
+              typeId={row.typeId}
+              seats={row.seats}
+              width={56}
+              detail="inline"
+              airline={snap?.airlineName}
+              condition={row.condition}
+            />
+            {#if row.condition < WARN_CONDITION}
+              <span class="wrench" title="Wartung fällig"><Icon name="maintenance" size={11} /></span>
+            {/if}
+          </span>
         {:else if column.key === 'registration'}
           <b>{row.registration}</b>
         {:else if column.key === 'type'}
@@ -108,6 +121,12 @@
           condition={selected.condition}
           title={`${selected.registration}, ${selected.typeId}`}
         />
+        {#if selected.condition < WARN_CONDITION}
+          <span class="wear-note">
+            <Icon name="maintenance" size={13} />
+            Wartung fällig — unter 25 % darf die Maschine nicht mehr starten.
+          </span>
+        {/if}
       </div>
 
       <dl class="facts">
@@ -196,10 +215,41 @@
     min-height: 0;
   }
 
+  /* A worn aircraft's paint goes flat; below a threshold it also gets a
+     wrench, because fading alone is easy to miss in a list. */
+  .art {
+    position: relative;
+    display: inline-flex;
+  }
+
+  .wrench {
+    position: absolute;
+    right: -3px;
+    bottom: -2px;
+    display: flex;
+    padding: 1px;
+    border-radius: 50%;
+    background: var(--value-poor-bg);
+    color: var(--value-poor);
+  }
+
+  .wear-note {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    margin-top: var(--space-2);
+    padding: 0 var(--space-3);
+    font-size: var(--text-xs);
+    color: var(--value-poor);
+    text-align: center;
+  }
+
   /* The aircraft sits on its own ground rather than on the panel, so the
      cream fuselage does not disappear into the panel's cream. */
   .portrait {
     display: flex;
+    flex-direction: column;
+    align-items: center;
     justify-content: center;
     padding: var(--space-3) 0;
     margin-bottom: var(--space-4);

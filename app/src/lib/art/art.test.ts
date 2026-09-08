@@ -20,7 +20,7 @@ import { dirname, join } from 'node:path';
 
 import { crestFor, SHAPE_PATH, DIVISION_PATH, CHARGE_ART } from './crest.ts';
 import { icons, iconNames } from './icons.ts';
-import { drawingFor, lengthOf, DRAWN_TYPES, BOX } from './aircraft-art.ts';
+import { drawingFor, lengthOf, cabinLayout, DRAWN_TYPES, BOX } from './aircraft-art.ts';
 import {
   wordmark,
   MARK_PLATE,
@@ -284,4 +284,52 @@ test('an unknown personality reads as unknown rather than throwing', () => {
   const profile = profileFor('SomethingNew');
   assert.ok(profile.label.length > 0);
   assert.ok(profile.summary.length > 0);
+});
+
+/* The cabin plan. The first version put both of a widebody's aisles in the
+ * same place and drew one, which is exactly the sort of thing that looks
+ * fine until someone counts. */
+test('every cabin seats everybody', () => {
+  for (const type of aircraftTypes) {
+    const layout = cabinLayout(type.seats);
+    assert.ok(
+      layout.rows * layout.abreast >= type.seats,
+      `${type.id}: ${layout.rows} rows of ${layout.abreast} cannot hold ${type.seats}`,
+    );
+    // And not a wasted row: the last one may be short, never empty.
+    assert.ok((layout.rows - 1) * layout.abreast < type.seats, `${type.id}: an empty last row`);
+  }
+});
+
+test('a widebody has two aisles and a narrow body one', () => {
+  for (const type of aircraftTypes) {
+    const layout = cabinLayout(type.seats);
+    assert.equal(
+      layout.aisles.length,
+      layout.twinAisle ? 2 : 1,
+      `${type.id} (${layout.abreast} abreast)`,
+    );
+    // Two aisles in the same place is one aisle.
+    assert.equal(new Set(layout.aisles).size, layout.aisles.length, `${type.id}: aisles collide`);
+    for (const aisle of layout.aisles) {
+      assert.ok(aisle > 0 && aisle < layout.abreast, `${type.id}: aisle outside the row`);
+    }
+  }
+});
+
+test('cabins get wider with capacity, never narrower', () => {
+  const bySeats = [...aircraftTypes].sort((a, b) => a.seats - b.seats);
+  for (let i = 1; i < bySeats.length; i++) {
+    assert.ok(
+      cabinLayout(bySeats[i].seats).abreast >= cabinLayout(bySeats[i - 1].seats).abreast,
+      `${bySeats[i].id} is narrower than a smaller aircraft`,
+    );
+  }
+});
+
+test('an absurd cabin still lays out', () => {
+  for (const seats of [0, 1, 2, 999]) {
+    const layout = cabinLayout(seats);
+    assert.ok(layout.rows >= 1 && layout.abreast >= 1, `seats=${seats}`);
+  }
 });

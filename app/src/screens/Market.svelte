@@ -9,7 +9,10 @@
   import type { AircraftTypeView } from '../lib/bridge/generated/AircraftTypeView';
   import DataTable, { type Column } from '../lib/design/DataTable.svelte';
   import StatChip from '../lib/design/StatChip.svelte';
+  import InspectorPanel from '../lib/design/InspectorPanel.svelte';
   import Aircraft from '../lib/art/Aircraft.svelte';
+  import SeatMap from '../lib/art/SeatMap.svelte';
+  import RangeRing from '../lib/art/RangeRing.svelte';
 
   interface Props {
     game: Game;
@@ -17,8 +20,27 @@
 
   let { game }: Props = $props();
 
+  let selectedId = $state<string | null>(null);
+
   const types = $derived(game.catalog?.aircraftTypes ?? []);
   const cash = $derived(game.snapshot?.cash ?? 0);
+  const selected = $derived(types.find((t) => t.id === selectedId) ?? null);
+
+  const airports = $derived(
+    (game.catalog?.airports ?? []).map((a) => ({
+      code: a.code,
+      lat: a.lat,
+      lon: a.lon,
+      runwayM: a.runwayM,
+      movementFeePerTonne: a.movementFeePerTonne,
+    })),
+  );
+  /** The biggest cabin in the catalogue, so every seat plan is drawn to one
+   *  scale and switching types shows a shorter aircraft, not a denser one. */
+  const largestCabin = $derived(Math.max(1, ...types.map((t) => t.seats)));
+  const baseCode = $derived(game.snapshot?.homeBase ?? '');
+  const base = $derived(airports.find((a) => a.code === baseCode) ?? null);
+
 
   const columns: Column<AircraftTypeView & { id: string }>[] = [
     // The drawing carries the one comparison the numbers make hardest: how
@@ -38,13 +60,20 @@
 </script>
 
 <div class="screen">
-  <div class="bar">
-    <span>Verfügbares Kapital</span>
-    <b class="num" class:negative={cash < 0}>{money(cash)}</b>
-  </div>
+  <div class="list">
+    <div class="bar">
+      <span>Verfügbares Kapital</span>
+      <b class="num" class:negative={cash < 0}>{money(cash)}</b>
+    </div>
 
-  <div class="table-wrap">
-    <DataTable rows={types} {columns} empty="Kein Katalog geladen.">
+    <div class="table-wrap">
+    <DataTable
+      rows={types}
+      {columns}
+      {selectedId}
+      onselect={(row) => (selectedId = row.id)}
+      empty="Kein Katalog geladen."
+    >
       {#snippet cell(row, column)}
         {#if column.key === 'art'}
           <Aircraft typeId={row.id} seats={row.seats} width={64} detail="inline" />
@@ -74,18 +103,138 @@
           </button>
         {/if}
       {/snippet}
-    </DataTable>
+      </DataTable>
+    </div>
   </div>
+
+  {#if selected}
+    <InspectorPanel
+      title={selected.name}
+      subtitle={`${selected.seats} Sitze · ${selected.rangeKm.toFixed(0)} km`}
+      open={true}
+      onclose={() => (selectedId = null)}
+    >
+      <div class="portrait">
+        <Aircraft
+          typeId={selected.id}
+          seats={selected.seats}
+          width={250}
+          detail="hero"
+          title={selected.name}
+        />
+      </div>
+
+      <h4>Kabine</h4>
+      <div class="plan">
+        <SeatMap seats={selected.seats} width={250} fullWidthSeats={largestCabin} />
+      </div>
+
+      <h4>Reichweite ab {baseCode || 'der Heimatbasis'}</h4>
+      {#if base}
+        <RangeRing
+          {base}
+          {baseCode}
+          rangeKm={selected.rangeKm}
+          minRunwayM={selected.minRunwayM}
+          {airports}
+          width={250}
+          height={158}
+        />
+      {:else}
+        <p class="dim">Heimatbasis unbekannt.</p>
+      {/if}
+
+      <h4>Kennzahlen</h4>
+      <dl class="facts">
+        <dt>Listenpreis</dt>
+        <dd><StatChip value={money(selected.price)} tone={selected.price <= cash ? 'good' : 'bad'} /></dd>
+        <dt>Preis je Sitz</dt>
+        <dd class="num">{money(selected.price / selected.seats)}</dd>
+        <dt>Startgewicht</dt>
+        <dd class="num">{selected.mtowT.toFixed(0)} t</dd>
+        <dt>Startgebühr</dt>
+        <dd class="num">
+          {#if base}
+            {money(selected.mtowT * base.movementFeePerTonne)}
+            <span class="dim">ab {baseCode}</span>
+          {:else}
+            <span class="dim">—</span>
+          {/if}
+        </dd>
+        <dt>Piste</dt>
+        <dd class="num">{selected.minRunwayM} m</dd>
+        <dt>Abfertigung</dt>
+        <dd class="num">{selected.turnaroundMin} min</dd>
+        <dt>Reisegeschw.</dt>
+        <dd class="num">{selected.cruiseKmh.toFixed(0)} km/h</dd>
+      </dl>
+
+      <button
+        class="buy wide"
+        disabled={selected.price > cash}
+        onclick={() => game.send({ kind: 'buyAircraft', typeId: selected.id })}
+      >
+        {selected.price > cash ? 'Kapital reicht nicht' : `Kaufen — ${money(selected.price)}`}
+      </button>
+    </InspectorPanel>
+  {/if}
 </div>
 
 <style>
   .screen {
     display: flex;
-    flex-direction: column;
-    gap: var(--space-3);
-    padding: var(--space-4);
     height: 100%;
     min-height: 0;
+  }
+
+  .list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    flex: 1;
+    min-width: 0;
+    padding: var(--space-4);
+  }
+
+  /* The aircraft sits on its own ground; the panel is the same cream as the
+     fuselage. */
+  .portrait,
+  .plan {
+    display: flex;
+    justify-content: center;
+    padding: var(--space-3) 0;
+    background: var(--bg-panel-alt);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+  }
+
+  .plan {
+    margin-bottom: var(--space-2);
+  }
+
+  .facts {
+    display: grid;
+    grid-template-columns: 128px 1fr;
+    gap: var(--space-3) var(--space-4);
+    margin: 0 0 var(--space-5);
+    align-items: center;
+  }
+
+  .facts dt {
+    font-size: var(--text-sm);
+    color: var(--fg-muted);
+  }
+
+  .facts dd {
+    margin: 0;
+  }
+
+  .dim {
+    color: var(--fg-muted);
+  }
+
+  .buy.wide {
+    width: 100%;
   }
 
   .bar {

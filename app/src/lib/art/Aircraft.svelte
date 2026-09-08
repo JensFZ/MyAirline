@@ -47,10 +47,30 @@
       : (livery?.primary ?? '#4a5560'),
   );
   // Two values per surface and no gradients - see docs/art-direction.md.
-  const body = '#f2f0ea';
-  const shade = '#cfccc3';
+  const CLEAN_BODY = '#f2f0ea';
+  const CLEAN_SHADE = '#cfccc3';
+  /** What the paint tends toward as it wears: a dull, dirty grey. */
+  const WORN_BODY = '#c4beb1';
+  const WORN_SHADE = '#a6a196';
   const ink = '#22222a';
   const glass = '#7d8794';
+
+  /** Linear mix of two hex colours. */
+  function mix(from: string, to: string, t: number): string {
+    const parse = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+    const a = parse(from);
+    const b = parse(to);
+    return (
+      '#' +
+      a
+        .map((channel, i) =>
+          Math.round(channel + (b[i] - channel) * t)
+            .toString(16)
+            .padStart(2, '0'),
+        )
+        .join('')
+    );
+  }
 
   // In a list every type shares the box, so a widebody looks bigger than a
   // regional jet. A lone marker gets its own tight box instead - see
@@ -58,9 +78,23 @@
   const viewBox = $derived(detail === 'micro' ? art.bounds : `0 0 ${BOX.width} ${BOX.height}`);
   const aspect = $derived(detail === 'micro' ? art.aspect : BOX.width / BOX.height);
   const height = $derived(width / aspect);
-  // Condition shows as paint that has gone flat, not as a badge. It only
-  // reads at hero size, so smaller drawings ignore it.
-  const wear = $derived(detail === 'hero' ? Math.min(1, Math.max(0, (100 - condition) / 70)) : 0);
+  /* Condition shows as paint that has gone dull.
+   *
+   * Opacity was tried first and then desaturation, and neither reads: the
+   * aircraft is four fifths cream and grey, so fading it on a light panel and
+   * draining colour out of a surface that has almost none both come to
+   * nothing. Wear has to move the body colour itself, which is the largest
+   * surface and the one the eye is actually on.
+   *
+   * Even so this is a soft signal. The precise readout is the condition bar
+   * next to it; the drawing is the thing that catches the eye first, and the
+   * screens add a wrench below a threshold for the part that needs action.
+   *
+   * A map marker ignores wear entirely - at 20 px a dulled aircraft just looks
+   * like a rendering artefact. */
+  const wear = $derived(detail === 'micro' ? 0 : Math.min(1, Math.max(0, (100 - condition) / 70)));
+  const body = $derived(mix(CLEAN_BODY, WORN_BODY, wear));
+  const shade = $derived(mix(CLEAN_SHADE, WORN_SHADE, wear));
 </script>
 
 <svg
@@ -70,7 +104,7 @@
   {height}
   role={title ? 'img' : 'presentation'}
   aria-label={title}
-  style:opacity={1 - wear * 0.3}
+  style:filter={wear > 0 ? `saturate(${(1 - wear * 0.55).toFixed(2)})` : 'none'}
 >
   {#if title}<title>{title}</title>{/if}
 

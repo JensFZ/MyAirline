@@ -230,6 +230,17 @@ both densities.
   dark plate, a red corner wedge and the fleet's own aircraft silhouette — the
   plate's structure is inherited from the icon the project already shipped,
   because an icon sitting in a taskbar should not change shape.
+- **`SeatMap.svelte`** — the cabin from above, generated from the seat count.
+  The layout rule lives in `aircraft-art.ts` as `cabinLayout` so it can be
+  tested; the first version gave an eight-abreast widebody one aisle instead of
+  two, because it opened the first aisle at half the row and the mirrored
+  second one landed in the same place. Cabins share a scale across the
+  catalogue, for the same reason the side views share a drawing box.
+- **`RangeRing.svelte`** — where an aircraft can actually fly from home. "6500
+  km range" answers a question nobody asks; the one the player is holding is
+  "where does this get me?". Airports are marked reachable, out of range, or in
+  range with too short a runway — which is how a 232 M widebody turns out not
+  to be able to land at three of the catalogue's airports.
 - **`portraits.ts` / `Portrait.svelte`** — where a rival's painted portrait
   lives, and what its personality means. The path is derived from the airline
   name, so dropping `nordwind-express.webp` into `app/public/art/portraits/`
@@ -241,7 +252,7 @@ both densities.
   aircraft geometry, in flat poster bands. That is not a placeholder: a broken
   image on the first screen a player sees would be the worst place for one.
 
-Four artboards render the real registries — no second copy of the path data to
+Five artboards render the real registries — no second copy of the path data to
 drift — at every size and against every ground the UI actually uses:
 
 ```
@@ -251,6 +262,10 @@ http://localhost:5173/artboards/aircraft.html
 http://localhost:5173/artboards/map.html
 http://localhost:5173/artboards/brand.html
 ```
+
+The aircraft board also carries the condition ramp, the cabin plans and the
+range rings, because none of those can be seen in a fresh campaign: aircraft
+start at 100 % condition, and the market shows one type at a time.
 
 They are working tools, not documentation. The map board exists because the
 live view on day 0 has nothing in the air, and because "the richer marker cost
@@ -269,6 +284,22 @@ has a vector fallback, so the game is complete without a single image file and
 better with them. Both load paths were checked end to end by putting a file in
 and taking it out again — the fallback is replaced with no code change, which
 is the whole point of the arrangement.
+
+### The range boundary is not a circle
+
+On a Mercator map the set of points a fixed distance from somewhere is not a
+circle, and past a certain range it is not even a loop. Frankfurt is 4443 km
+from the north pole, so four of the five aircraft in the catalogue reach it —
+and once the pole is inside, the reachable area is *everything above a curve*,
+not a closed shape. Drawing the bearing-ordered samples as a loop produced a
+streak across the map that looked like a bug and read like a lie.
+
+When a pole is inside, the boundary is single-valued in longitude — from the
+pole, every meridian crosses it exactly once — so the same samples sorted by
+longitude are the curve, and the region closes against the map edge behind it.
+`app/src/lib/map/map.test.ts` holds the geometry: flying a distance on a
+bearing has to land that distance away, or every ring in the market is wrong by
+the same amount and all of them look plausible.
 
 ### The mark, and the things generated from it
 

@@ -312,6 +312,42 @@ function build(s: Shape): AircraftDrawing {
 /** The type ids this module draws explicitly, for the completeness test. */
 export const DRAWN_TYPES = Object.keys(SHAPES);
 
+/** How a cabin of `seats` is laid out.
+ *
+ * Here rather than inside SeatMap.svelte because it is a rule with cases, and
+ * a rule with cases wants a test: the first version gave an eight-abreast
+ * widebody one aisle instead of two, because it opened the first aisle at half
+ * the row and the mirrored second one landed in the same place.
+ */
+export interface CabinLayout {
+  /** Seats across, aisles excluded. */
+  abreast: number;
+  /** Seats before the first aisle. A twin-aisle cabin mirrors it, so 8 across
+   *  is 2-4-2 and 9 across is 3-3-3. */
+  aisleAfter: number;
+  rows: number;
+  twinAisle: boolean;
+  /** Where the aisles fall, as a seat index (1-based) they follow. */
+  aisles: number[];
+}
+
+export function cabinLayout(seats: number): CabinLayout {
+  // Regional jets are four across, narrow bodies six, widebodies eight or
+  // nine - which is how real cabins scale, so the plan reads as the right kind
+  // of aeroplane without being labelled.
+  const abreast = seats <= 90 ? 4 : seats <= 200 ? 6 : seats <= 300 ? 8 : 9;
+  const aisleAfter = abreast <= 4 ? 2 : abreast <= 6 ? 3 : abreast === 8 ? 2 : 3;
+  const twinAisle = abreast > 6;
+  const aisles = twinAisle ? [aisleAfter, abreast - aisleAfter] : [aisleAfter];
+  return {
+    abreast,
+    aisleAfter,
+    rows: Math.ceil(Math.max(seats, 1) / abreast),
+    twinAisle,
+    aisles,
+  };
+}
+
 /** Fuselage length, so the test can assert the family scales with capacity. */
 export function lengthOf(typeId: string): number {
   return (SHAPES[typeId] ?? SHAPES['nb-150']).length;

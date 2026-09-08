@@ -11,7 +11,7 @@
     "sim:bindings": "node ../tools/build-bindings.mjs",
     "sim:wasm": "wasm-pack build ../crates/sim-wasm --target web --out-dir ../../app/src/lib/bridge/wasm --out-name sim",
     "sim": "pnpm sim:bindings && pnpm sim:wasm",
-    "test": "node --test --experimental-strip-types src/lib/art/*.test.ts"
+    "test": "node --test --experimental-strip-types src/lib/art/*.test.ts src/lib/map/*.test.ts"
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "^5.0.3",

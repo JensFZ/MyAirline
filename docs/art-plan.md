@@ -102,6 +102,13 @@ der hero-Stufe das Wappen. So sieht man auf der Karte, wessen Maschine fliegt.
 
 - **Zustand** statt nackter Prozentzahl: die Silhouette wird mit steigendem
   Verschleiß matter, ab einer Schwelle mit Wartungssymbol.
+
+  *Umgesetzt über die Lackfarbe.* Transparenz und Entsättigung wurden zuerst
+  probiert und lesen beide nicht: das Flugzeug ist zu vier Fünfteln creme und
+  grau, also bringt Ausblenden auf hellem Panel nichts und Entsättigen einer
+  fast farblosen Fläche ebenso wenig. Der Verschleiß muss die Körperfarbe
+  selbst verschieben. Auch dann bleibt es ein weiches Signal — der genaue Wert
+  steht im Balken daneben, das Wartungssymbol trägt die Handlungsaufforderung.
 - **Sitzplan** als schematische Draufsicht, Reihen aus der Sitzzahl generiert —
   bereitet den späteren Klassen-Konfigurator vor.
 - **Reichweiten-Ring** im Markt-Detail: verfügbare Reichweite als Kreis auf

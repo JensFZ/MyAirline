@@ -103,6 +103,51 @@ export function greatCirclePoint(a: LatLon, b: LatLon, t: number): LatLon {
   };
 }
 
+/** Mean Earth radius. The simulation measures distances the same way. */
+export const EARTH_RADIUS_KM = 6371;
+
+/** Great-circle distance in kilometres. */
+export function distanceKm(a: LatLon, b: LatLon): number {
+  const toRad = Math.PI / 180;
+  const lat1 = a.lat * toRad;
+  const lat2 = b.lat * toRad;
+  const h =
+    Math.sin((lat2 - lat1) / 2) ** 2 +
+    Math.cos(lat1) * Math.cos(lat2) * Math.sin(((b.lon - a.lon) * toRad) / 2) ** 2;
+  return 2 * EARTH_RADIUS_KM * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+
+/**
+ * The point reached by flying `distance` km from `from` on a compass bearing.
+ *
+ * Needed to draw a range boundary. On a Mercator map the set of points a given
+ * distance away is emphatically not a circle - it stretches toward the pole -
+ * so the boundary has to be sampled on the sphere and then projected, not
+ * drawn as an ellipse and hoped for.
+ */
+export function destination(from: LatLon, bearingDeg: number, distance: number): LatLon {
+  const toRad = Math.PI / 180;
+  const lat1 = from.lat * toRad;
+  const lon1 = from.lon * toRad;
+  const theta = bearingDeg * toRad;
+  const delta = distance / EARTH_RADIUS_KM;
+
+  const sinLat = Math.sin(lat1) * Math.cos(delta) + Math.cos(lat1) * Math.sin(delta) * Math.cos(theta);
+  const lat2 = Math.asin(Math.min(1, Math.max(-1, sinLat)));
+  const lon2 =
+    lon1 +
+    Math.atan2(
+      Math.sin(theta) * Math.sin(delta) * Math.cos(lat1),
+      Math.cos(delta) - Math.sin(lat1) * sinLat,
+    );
+
+  return {
+    lat: lat2 / toRad,
+    // Back into -180..180, or the projection puts it off the map.
+    lon: (((lon2 / toRad + 540) % 360) - 180),
+  };
+}
+
 /** Compass bearing from `a` to `b`, in degrees. Points the aircraft icon. */
 export function bearing(a: LatLon, b: LatLon): number {
   const toRad = Math.PI / 180;
