@@ -173,6 +173,153 @@ pub fn passenger_fee(passengers: u32, fee_per_passenger: f64) -> f64 {
 /// has turned its cash into aircraft simply stops growing however good the next
 /// opportunity looks. The rules here are the same for the player and for the
 /// competitors.
+/// People.
+///
+/// The cost model had no line that exists independently of flying: fuel, crew
+/// block hours, airport charges and aircraft upkeep all stop when the aircraft
+/// does. That is why a monopolist on a scarce trunk route earned a 50 %
+/// operating margin - there was nothing to earn before profit began.
+///
+/// Payroll is that line. It is owed every day whether the fleet flies or not,
+/// it scales with the fleet and the network rather than with departures, and
+/// hiring and firing both cost money, so it cannot be tuned away each morning.
+///
+/// Everything here is a pure function of the fleet, the network and the
+/// content parameters; the world only stores headcounts.
+pub mod staff {
+    use sim_content::StaffParams;
+
+    /// The four groups an airline employs.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    pub enum Role {
+        Pilot,
+        Cabin,
+        Technician,
+        Ground,
+    }
+
+    impl Role {
+        pub const ALL: [Role; 4] = [Role::Pilot, Role::Cabin, Role::Technician, Role::Ground];
+
+        pub fn label(self) -> &'static str {
+            match self {
+                Role::Pilot => "Pilot",
+                Role::Cabin => "Cabin",
+                Role::Technician => "Technician",
+                Role::Ground => "Ground",
+            }
+        }
+
+        pub fn from_label(label: &str) -> Option<Role> {
+            match label {
+                "Pilot" => Some(Role::Pilot),
+                "Cabin" => Some(Role::Cabin),
+                "Technician" => Some(Role::Technician),
+                "Ground" => Some(Role::Ground),
+                _ => None,
+            }
+        }
+
+        pub fn daily_salary(self, params: &StaffParams) -> f64 {
+            match self {
+                Role::Pilot => params.daily_salary.pilot,
+                Role::Cabin => params.daily_salary.cabin,
+                Role::Technician => params.daily_salary.technician,
+                Role::Ground => params.daily_salary.ground,
+            }
+        }
+    }
+
+    /// How many people one aircraft of `seats` needs, before rounding.
+    ///
+    /// Fractional on purpose: rounding each aircraft up would make a
+    /// ten-aircraft fleet cost noticeably more than ten times one aircraft,
+    /// which is the opposite of how a roster works.
+    pub fn per_aircraft(seats: u32, params: &StaffParams) -> (f64, f64, f64) {
+        let crews = params.crews_per_aircraft;
+        let pilots = crews * params.pilots_per_crew;
+        let cabin_per_crew = (seats as f64 / params.seats_per_cabin_crew).ceil().max(1.0);
+        (pilots, crews * cabin_per_crew, params.technicians_per_aircraft)
+    }
+
+    /// The roster a fleet and a network need.
+    ///
+    /// `seats` is one entry per aircraft owned; `airports` is how many
+    /// distinct airports the airline serves.
+    pub fn required(seats: &[u32], airports: u32, params: &StaffParams) -> Requirement {
+        let mut pilots = 0.0;
+        let mut cabin = 0.0;
+        let mut technicians = 0.0;
+        for &s in seats {
+            let (p, c, t) = per_aircraft(s, params);
+            pilots += p;
+            cabin += c;
+            technicians += t;
+        }
+        Requirement {
+            pilots: pilots.ceil() as u32,
+            cabin: cabin.ceil() as u32,
+            technicians: technicians.ceil() as u32,
+            ground: (airports as f64 * params.ground_per_airport).ceil() as u32,
+        }
+    }
+
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+    pub struct Requirement {
+        pub pilots: u32,
+        pub cabin: u32,
+        pub technicians: u32,
+        pub ground: u32,
+    }
+
+    impl Requirement {
+        pub fn of(&self, role: Role) -> u32 {
+            match role {
+                Role::Pilot => self.pilots,
+                Role::Cabin => self.cabin,
+                Role::Technician => self.technicians,
+                Role::Ground => self.ground,
+            }
+        }
+    }
+
+    /// What a day of this roster costs.
+    pub fn daily_payroll(
+        pilots: u32,
+        cabin: u32,
+        technicians: u32,
+        ground: u32,
+        params: &StaffParams,
+    ) -> f64 {
+        pilots as f64 * params.daily_salary.pilot
+            + cabin as f64 * params.daily_salary.cabin
+            + technicians as f64 * params.daily_salary.technician
+            + ground as f64 * params.daily_salary.ground
+    }
+
+    /// What it costs to bring `count` people of `role` on board.
+    pub fn recruitment_cost(role: Role, count: u32, params: &StaffParams) -> f64 {
+        count as f64 * role.daily_salary(params) * params.recruitment_days
+    }
+
+    /// What it costs to let `count` people of `role` go.
+    pub fn severance_cost(role: Role, count: u32, params: &StaffParams) -> f64 {
+        count as f64 * role.daily_salary(params) * params.severance_days
+    }
+
+    /// How much of an aircraft's wear the technicians on hand prevent.
+    ///
+    /// A full roster keeps a share of it off; an empty one prevents none. This
+    /// is what makes technicians worth their salary rather than a tax.
+    pub fn condition_relief(employed: u32, required: u32, params: &StaffParams) -> f32 {
+        if required == 0 {
+            return params.technician_condition_relief;
+        }
+        let ratio = (employed as f32 / required as f32).clamp(0.0, 1.0);
+        params.technician_condition_relief * ratio
+    }
+}
+
 pub mod credit {
     use sim_content::EconomyParams;
 

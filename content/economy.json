@@ -44,5 +44,22 @@
   "loan_risk_premium": 0.09,
   "loan_term_days": 4380,
   "loan_to_value": 0.7,
-  "market_elasticity": -0.55
+  "market_elasticity": -0.55,
+  "staff": {
+    "crews_per_aircraft": 2.6,
+    "pilots_per_crew": 2,
+    "seats_per_cabin_crew": 50,
+    "technicians_per_aircraft": 2.2,
+    "ground_per_airport": 5,
+    "daily_salary": {
+      "pilot": 640.0,
+      "cabin": 250.0,
+      "technician": 320.0,
+      "ground": 190.0
+    },
+    "recruitment_days": 20.0,
+    "severance_days": 45.0,
+    "understaffed_reputation_penalty": 12.0,
+    "technician_condition_relief": 0.35
+  }
 }

@@ -7,6 +7,7 @@
 
 use crate::bridge_id::encode;
 use crate::world::{AircraftStatus, World};
+use sim_content::Content;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -28,6 +29,11 @@ pub struct Snapshot {
     /// along with every snapshot - eight airlines, not eight hundred - and the
     /// player has no way to feel competition that is invisible.
     pub competitors: Vec<CompetitorView>,
+    /// The roster, one entry per role.
+    pub staff: Vec<StaffRoleView>,
+    /// Aircraft on the ground for want of a crew. The number that tells the
+    /// player the payroll is not merely expensive but binding.
+    pub uncrewed_aircraft: u32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -53,6 +59,24 @@ pub struct CompetitorView {
     /// a hundred and sixty entries into every snapshot, at up to sixteen
     /// snapshots a second, to answer a question that is one integer wide.
     pub contested_routes: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct StaffRoleView {
+    /// One of the `sim_ai`-style role labels: Pilot, Cabin, Technician,
+    /// Ground. The same string `HireStaff` and `FireStaff` take.
+    pub role: String,
+    pub employed: u32,
+    /// What the current fleet and network need. Derived, never stored.
+    pub required: u32,
+    pub daily_salary: f64,
+    /// What this role costs per day at the current headcount.
+    pub daily_cost: f64,
+    /// One-off cost of taking one more person on, and of letting one go.
+    pub hire_cost: f64,
+    pub fire_cost: f64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -112,7 +136,10 @@ pub struct RouteView {
 }
 
 impl Snapshot {
-    pub fn of(world: &World) -> Self {
+    /// Takes content because the roster is entirely derived: what each role
+    /// is required to be, what it costs and what hiring one more would cost
+    /// are all read out of the parameters rather than stored in the world.
+    pub fn of(world: &World, content: &Content) -> Self {
         let date = world.date();
         Self {
             day: world.time.day(),
@@ -221,6 +248,26 @@ impl Snapshot {
                     })
                     .collect()
             },
+            staff: {
+                let required = crate::staff::requirement(world, content);
+                let params = &content.economy.staff;
+                sim_econ::staff::Role::ALL
+                .iter()
+                .map(|&role| {
+                    let employed = world.airline.staff.of(role);
+                    StaffRoleView {
+                        role: role.label().to_string(),
+                        employed,
+                        required: required.of(role),
+                        daily_salary: role.daily_salary(params),
+                        daily_cost: employed as f64 * role.daily_salary(params),
+                        hire_cost: sim_econ::staff::recruitment_cost(role, 1, params),
+                        fire_cost: sim_econ::staff::severance_cost(role, 1, params),
+                    }
+                })
+                .collect()
+            },
+            uncrewed_aircraft: crate::staff::uncrewed(world),
             routes: world
                 .routes
                 .iter()

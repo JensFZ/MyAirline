@@ -69,6 +69,39 @@ pub struct CompetitorSeed {
     pub reputation: f32,
 }
 
+/// Everything about people. See `sim_econ::staff` for what these do.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StaffParams {
+    /// Crews an aircraft needs to be operated through a day. More than one,
+    /// because a crew cannot fly every rotation: duty limits and days off are
+    /// what make an aircraft cost several people rather than two.
+    pub crews_per_aircraft: f64,
+    pub pilots_per_crew: f64,
+    /// One cabin crew member per this many seats, roughly the real rule.
+    pub seats_per_cabin_crew: f64,
+    pub technicians_per_aircraft: f64,
+    /// Ground staff needed at each airport the airline serves.
+    pub ground_per_airport: f64,
+    pub daily_salary: StaffSalaries,
+    /// Days of salary a new hire costs to recruit, and days of salary paid to
+    /// let someone go. Together they are what stops the payroll from being a
+    /// dial the player turns freely every morning.
+    pub recruitment_days: f64,
+    pub severance_days: f64,
+    /// Reputation points the airline gives up while short of ground staff.
+    pub understaffed_reputation_penalty: f32,
+    /// How much of an aircraft's wear a full technician roster prevents.
+    pub technician_condition_relief: f32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StaffSalaries {
+    pub pilot: f64,
+    pub cabin: f64,
+    pub technician: f64,
+    pub ground: f64,
+}
+
 /// Tunable numbers the economy model reads. Kept out of the code so balancing
 /// is a data change reviewed on its own.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -105,6 +138,9 @@ pub struct EconomyParams {
     pub reference_fare_exponent: f64,
     /// Daily maintenance cost per aircraft as a share of its list price.
     pub daily_maintenance_rate: f64,
+
+    /// Everything about people. See `sim_econ::staff`.
+    pub staff: StaffParams,
 
     /// Annual interest an airline with no debt pays.
     pub loan_base_rate: f64,

@@ -7,7 +7,12 @@ export type PeriodView = {
 /**
  * Days actually covered; shorter than the window early in a campaign.
  */
-days: number, revenue: number, fuel: number, crew: number, fees: number, maintenance: number, expenses: number, profit: number, 
+days: number, revenue: number, fuel: number, crew: number, fees: number, maintenance: number, 
+/**
+ * Salaries, plus what recruitment and severance cost over the window.
+ * The one operating line that is owed on a day nothing flies.
+ */
+staff: number, expenses: number, profit: number, 
 /**
  * Net fleet investment. Not part of `profit`; shown on its own line.
  */

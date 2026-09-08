@@ -3,6 +3,7 @@ import type { AircraftView } from "./AircraftView";
 import type { CompetitorView } from "./CompetitorView";
 import type { LedgerView } from "./LedgerView";
 import type { RouteView } from "./RouteView";
+import type { StaffRoleView } from "./StaffRoleView";
 
 export type Snapshot = { day: number, minuteOfDay: number, 
 /**
@@ -14,4 +15,13 @@ date: string, airlineName: string, cash: number, reputation: number, homeBase: s
  * along with every snapshot - eight airlines, not eight hundred - and the
  * player has no way to feel competition that is invisible.
  */
-competitors: Array<CompetitorView>, };
+competitors: Array<CompetitorView>, 
+/**
+ * The roster, one entry per role.
+ */
+staff: Array<StaffRoleView>, 
+/**
+ * Aircraft on the ground for want of a crew. The number that tells the
+ * player the payroll is not merely expensive but binding.
+ */
+uncrewedAircraft: number, };

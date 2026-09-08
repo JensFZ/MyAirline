@@ -276,8 +276,8 @@ fn main() {
     }
 
     println!(
-        "{:>5}  {:>14}  {:>14}  {:>14}  {:>7}  {:>10}  {:>7}",
-        "year", "cash", "revenue", "profit", "margin", "pax", "load"
+        "{:>5}  {:>14}  {:>14}  {:>14}  {:>7}  {:>10}  {:>7}  {:>7}",
+        "year", "cash", "revenue", "profit", "margin", "pax", "load", "wages"
     );
     let started = Instant::now();
     let total_days = years * 365;
@@ -313,30 +313,56 @@ fn main() {
             pax as f32 / seats as f32
         };
         let revenue: f64 = recent.iter().map(|d| d.revenue.units()).sum();
+        // Labour as a share of operating cost is the one anchor the salary
+        // numbers can be checked against: a real airline runs around a
+        // quarter to a third. Without it, "the wages feel about right" is all
+        // anyone can say.
+        let expenses: f64 = recent.iter().map(|d| d.expenses().units()).sum();
+        let wages: f64 = recent.iter().map(|d| d.staff_cost.units()).sum();
         println!(
-            "{year:>5}  {:>14.0}  {revenue:>14.0}  {profit:>14.0}  {:>6.1}%  {pax:>10}  {:>6.1}%",
+            "{year:>5}  {:>14.0}  {revenue:>14.0}  {profit:>14.0}  {:>6.1}%  {pax:>10}  {:>6.1}%  {:>6.1}%",
             world.airline.cash.units(),
             if revenue > 0.0 {
                 profit / revenue * 100.0
             } else {
                 0.0
             },
-            load * 100.0
+            load * 100.0,
+            if expenses > 0.0 {
+                wages / expenses * 100.0
+            } else {
+                0.0
+            }
         );
     }
 
     // Rivals: the market is only being tested if they actually built networks.
     println!();
+    // Debt, payroll and borrowing headroom are here because a rival that
+    // stops expanding usually has not stopped wanting to: it has run out of
+    // one of the three. Reading that off cash alone is guesswork, and
+    // guessing about it has already cost one wrong diagnosis.
     println!(
-        "{:<20} {:<18} {:>12} {:>7} {:>9} {:>6}",
-        "airline", "profile", "cash", "routes", "pax/day", "rep"
+        "{:<20} {:<18} {:>12} {:>12} {:>10} {:>12} {:>7} {:>9} {:>6}",
+        "airline", "profile", "cash", "debt", "payroll", "headroom", "routes", "pax/day", "rep"
     );
     for airline in &sim.world().competitors {
+        let debt = airline
+            .loans
+            .iter()
+            .fold(sim_core::money::Money::ZERO, |sum, loan| {
+                sum + loan.outstanding
+            });
+        let collateral = sim_core::credit::competitor_collateral(airline, sim.content());
+        let headroom = sim_core::credit::purchase_headroom(collateral, debt, sim.content());
         println!(
-            "{:<20} {:<18} {:>12.0} {:>7} {:>9} {:>6.0}{}",
+            "{:<20} {:<18} {:>12.0} {:>12.0} {:>10.0} {:>12.0} {:>7} {:>9} {:>6.0}{}",
             airline.name,
             airline.personality.label(),
             airline.cash.units(),
+            debt.units(),
+            sim_core::staff::competitor_payroll(airline, sim.content()).units(),
+            headroom.units(),
             airline.routes.len(),
             airline.passengers_yesterday,
             airline.reputation,

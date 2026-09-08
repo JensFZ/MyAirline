@@ -46,6 +46,16 @@ pub enum Command {
     #[serde(rename_all = "camelCase")]
     SendToMaintenance { aircraft_id: String },
 
+    /// Takes people on. `role` is one of the `sim_econ::staff::Role` labels.
+    /// Recruitment is paid up front, so building a roster is a decision with a
+    /// price rather than a dial.
+    #[serde(rename_all = "camelCase")]
+    HireStaff { role: String, count: u32 },
+    /// Lets people go, against severance. Cutting the payroll costs money
+    /// today to save it tomorrow, which is what makes it a judgement.
+    #[serde(rename_all = "camelCase")]
+    FireStaff { role: String, count: u32 },
+
     /// Borrows against the fleet. The rate depends on how much of it is
     /// already mortgaged.
     #[serde(rename_all = "camelCase")]
@@ -86,4 +96,10 @@ pub enum Rejection {
     CreditLimitExceeded { limit: f64 },
     #[error("nothing to repay")]
     NoDebt,
+    #[error("unknown staff role: {role}")]
+    #[serde(rename_all = "camelCase")]
+    UnknownRole { role: String },
+    #[error("only {employed} employed, cannot let {count} go")]
+    #[serde(rename_all = "camelCase")]
+    NotThatManyEmployed { employed: u32, count: u32 },
 }

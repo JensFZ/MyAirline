@@ -48,6 +48,25 @@ enum OfferOwner {
     Ai { airline: usize, route: usize },
 }
 
+/// What one aircraft's own people cost per day.
+///
+/// The candidate ranking and the held-route score both need it, and they have
+/// to use the same number: scoring what an airline holds against a different
+/// cost basis than what it might open is how the network trading rule went
+/// wrong the first time.
+///
+/// Ground staff are deliberately left out. They are shared across everything
+/// the airline flies from an airport and are mostly already paid at the base,
+/// so charging a full set to each route would overstate what one more route
+/// actually costs.
+fn crew_payroll(seats: u32, content: &Content) -> f64 {
+    let params = &content.economy.staff;
+    let (pilots, cabin, technicians) = sim_econ::staff::per_aircraft(seats, params);
+    pilots * params.daily_salary.pilot
+        + cabin * params.daily_salary.cabin
+        + technicians * params.daily_salary.technician
+}
+
 /// A city pair key that does not care about direction: a route EDDF-EDDH and
 /// one EDDH-EDDF compete for the same travellers.
 fn pair_key(a: AirportId, b: AirportId) -> (AirportId, AirportId) {
@@ -278,6 +297,12 @@ pub fn settle_competitors(world: &mut World, content: &Content) {
             costs += route_cost;
         }
 
+        // Wages, on the same terms the player pays them. A rival settles at
+        // route level rather than per departure, but it has to carry the same
+        // fixed cost or the player would be the only airline in the market
+        // paying salaries - which is not a challenge, it is a handicap.
+        costs += crate::staff::competitor_payroll(airline, content);
+
         // Debt is serviced out of the same day's takings.
         let servicing = crate::credit::service(&mut airline.loans);
         airline.passengers_yesterday = passengers;
@@ -439,7 +464,8 @@ fn held_score(world: &World, content: &Content, index: usize, route: &AiRoute) -
     let expected = demand.min(daily_seats as f64);
     let daily_cost = per_leg * flights as f64
         + sim_econ::passenger_fee(expected as u32, to.passenger_fee)
-        + aircraft_type.price * content.economy.daily_maintenance_rate;
+        + aircraft_type.price * content.economy.daily_maintenance_rate
+        + crew_payroll(aircraft_type.seats, content);
 
     let option = MarketOption {
         index: 0,
@@ -633,7 +659,8 @@ fn market_options(
                         expected_passengers as u32,
                         destination.passenger_fee,
                     )
-                    + aircraft_type.price * content.economy.daily_maintenance_rate;
+                    + aircraft_type.price * content.economy.daily_maintenance_rate
+                    + crew_payroll(aircraft_type.seats, content);
 
                 let candidate = MarketOption {
                     index: options.len(),
@@ -694,16 +721,28 @@ fn apply_decisions(
     closing.sort_unstable();
     closing.dedup();
 
+    // Aircraft freed by a closure, by type. An airline that drops one route
+    // for a better one keeps the aeroplane and flies it there.
+    //
+    // It used to sell at 60 % of list and buy the replacement at 100 %, which
+    // destroys 40 % of an airframe's value to move it across the map. No
+    // airline does that, and the ones that could least afford it - exactly the
+    // small regionals that make a market contested - simply stopped trading
+    // routes at all. That is what emptied the player's markets when salaries
+    // arrived: wages took away the spare cash that used to paper over the
+    // loss, and the swap became unaffordable rather than merely wasteful.
+    let mut freed: Vec<String> = Vec::new();
+
     for &route in closing.iter().rev() {
         let airline = &mut world.competitors[index];
         if route >= airline.routes.len() {
             continue;
         }
         let removed = airline.routes.remove(route);
-        if let Some(aircraft_type) = content.aircraft_type(&removed.type_id) {
-            airline.cash += Money::from_f64(aircraft_type.price * CLOSURE_RECOVERY);
-        }
+        freed.push(removed.type_id);
     }
+
+    // Anything not redeployed below is sold at the end.
 
     for decision in decisions {
         match decision {
@@ -723,11 +762,62 @@ fn apply_decisions(
                 let Some(plan) = plans.get(*option) else {
                     continue;
                 };
-                open_ai_route(world, content, index, plan, day);
+                // Reuse a freed aircraft of the right type if there is one.
+                let reused = freed.iter().position(|type_id| *type_id == plan.type_id);
+                if let Some(slot) = reused {
+                    freed.remove(slot);
+                    open_ai_route_with_aircraft(world, content, index, plan, day);
+                } else {
+                    open_ai_route(world, content, index, plan, day);
+                }
             }
             Decision::Close { .. } => {}
         }
     }
+
+    // Whatever was not redeployed goes back to the used market.
+    for type_id in freed {
+        if let Some(aircraft_type) = content.aircraft_type(&type_id) {
+            world.competitors[index].cash +=
+                Money::from_f64(aircraft_type.price * CLOSURE_RECOVERY);
+        }
+    }
+}
+
+/// Opens a route with an aircraft the airline already owns, so no purchase and
+/// no financing is involved.
+fn open_ai_route_with_aircraft(
+    world: &mut World,
+    content: &Content,
+    index: usize,
+    plan: &RoutePlan,
+    day: u32,
+) {
+    let price = sim_ai::target_price(
+        world.competitors[index].personality,
+        sim_econ::reference_fare(plan.distance_km, &content.economy),
+        0.7,
+    );
+    push_ai_route(&mut world.competitors[index], plan, price, day);
+}
+
+/// The route record itself, shared by the buying and the redeploying paths so
+/// the two cannot drift.
+fn push_ai_route(airline: &mut Competitor, plan: &RoutePlan, price: f64, day: u32) {
+    airline.routes.push(AiRoute {
+        origin: plan.origin,
+        destination: plan.destination,
+        distance_km: plan.distance_km,
+        price: Money::from_f64(price),
+        type_id: plan.type_id.clone(),
+        seats: plan.seats,
+        daily_frequency: plan.daily_frequency,
+        opened_day: day,
+        pax_today: 0,
+        window_profit: Money::ZERO,
+        window_passengers: 0,
+        window_seats: 0,
+    });
 }
 
 fn open_ai_route(world: &mut World, content: &Content, index: usize, plan: &RoutePlan, day: u32) {
@@ -769,20 +859,7 @@ fn open_ai_route(world: &mut World, content: &Content, index: usize, plan: &Rout
 
     let airline = &mut world.competitors[index];
     airline.cash -= list_price;
-    airline.routes.push(AiRoute {
-        origin: plan.origin,
-        destination: plan.destination,
-        distance_km: plan.distance_km,
-        price: Money::from_f64(price),
-        type_id: plan.type_id.clone(),
-        seats: plan.seats,
-        daily_frequency: plan.daily_frequency,
-        opened_day: day,
-        pax_today: 0,
-        window_profit: Money::ZERO,
-        window_passengers: 0,
-        window_seats: 0,
-    });
+    push_ai_route(airline, plan, price, day);
 }
 
 /// How many routes a rival starts the campaign already flying.

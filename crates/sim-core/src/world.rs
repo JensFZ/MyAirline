@@ -38,6 +38,45 @@ pub struct Airline {
     pub reputation: f32,
     pub home_base: AirportId,
     pub loans: Vec<Loan>,
+    /// Headcount by role. Only the numbers are stored: what they are required
+    /// to be, what they cost and what happens when there are too few are all
+    /// derived from the fleet and the content - see `sim_econ::staff`.
+    pub staff: Staff,
+}
+
+/// People on the books.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
+pub struct Staff {
+    pub pilots: u32,
+    pub cabin: u32,
+    pub technicians: u32,
+    pub ground: u32,
+}
+
+impl Staff {
+    pub fn of(&self, role: sim_econ::staff::Role) -> u32 {
+        use sim_econ::staff::Role;
+        match role {
+            Role::Pilot => self.pilots,
+            Role::Cabin => self.cabin,
+            Role::Technician => self.technicians,
+            Role::Ground => self.ground,
+        }
+    }
+
+    pub fn set(&mut self, role: sim_econ::staff::Role, count: u32) {
+        use sim_econ::staff::Role;
+        match role {
+            Role::Pilot => self.pilots = count,
+            Role::Cabin => self.cabin = count,
+            Role::Technician => self.technicians = count,
+            Role::Ground => self.ground = count,
+        }
+    }
+
+    pub fn total(&self) -> u32 {
+        self.pilots + self.cabin + self.technicians + self.ground
+    }
 }
 
 impl Airline {
@@ -86,6 +125,13 @@ pub struct Aircraft {
     pub location: AirportId,
     pub status: AircraftStatus,
     pub route: Option<RouteId>,
+    /// Whether a crew is rostered to it.
+    ///
+    /// Derived from the headcounts by `staff::recrew`, and stored rather than
+    /// recomputed because dispatch asks the question every simulated minute.
+    /// It is recomputed whenever the fleet, the network or the roster changes,
+    /// and it is saved, so a loaded game does not fly a day uncrewed.
+    pub crewed: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -122,6 +168,10 @@ pub struct DayLedger {
     pub crew_cost: Money,
     pub airport_fees: Money,
     pub maintenance_cost: Money,
+    /// Salaries. The one operating line that is owed whether the fleet flies
+    /// or not, which is what gives the airline a result to earn rather than
+    /// only a margin to collect.
+    pub staff_cost: Money,
     /// Interest paid on debt. A financing cost, so it sits below the operating
     /// result rather than inside it.
     pub interest_paid: Money,
@@ -144,7 +194,7 @@ pub struct DayLedger {
 
 impl DayLedger {
     pub fn expenses(&self) -> Money {
-        self.fuel_cost + self.crew_cost + self.airport_fees + self.maintenance_cost
+        self.fuel_cost + self.crew_cost + self.airport_fees + self.maintenance_cost + self.staff_cost
     }
 
     /// Operating result: what the airline earned by flying, before
@@ -255,6 +305,9 @@ impl World {
                 reputation: 50.0,
                 home_base,
                 loans: Vec::new(),
+                // Hired by `new_campaign` once the starter fleet exists, so
+                // the opening roster matches what there is to fly.
+                staff: Staff::default(),
             },
             aircraft: SlotMap::with_key(),
             routes: SlotMap::with_key(),

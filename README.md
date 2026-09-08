@@ -487,8 +487,7 @@ respectively, so neither has been run on a device yet.
 M2 is complete: hub, network, fleet, aircraft market, finance, the live map,
 and saves that survive closing the game.
 
-Not yet built: staff, infrastructure, marketing, suppliers, loans and the fuel
-market.
+Not yet built: infrastructure, marketing, suppliers and the fuel market.
 
 **M4 is met.** Rivals enter the player's markets and hold ground there — in the
 reference ten-year run the player shares one of its own pairs with a competitor
@@ -506,6 +505,67 @@ against the aircraft it is buying can never make that jump.
 tied to one seeded campaign, and honestly so: entry is not guaranteed in every
 world. A rival has to be based near the player, be solvent enough to buy, and
 rank the pair top of a list of eighty.
+
+## Payroll
+
+The first of M5's systems, and the one that was missing from the cost model
+rather than merely absent from the screens.
+
+Every cost the game had stopped when the aircraft did: fuel, crew block hours,
+airport charges, aircraft upkeep. Nothing was owed on a day nothing flew, so an
+airline with a scarce trunk route collected a scarcity rent against almost no
+fixed cost. Salaries are the counterweight — owed daily, scaling with the fleet
+and the network rather than with departures, and expensive to change in either
+direction (twenty days' salary to recruit, forty-five to let go).
+
+Four roles, each with a consequence rather than only a bill:
+
+| Role | What it does |
+|---|---|
+| Pilots, cabin crew | A hard constraint. An aircraft without a rostered crew does not depart. |
+| Technicians | A full roster keeps part of each flight's wear off the airframe. |
+| Ground | Understaffing costs reputation, and reputation feeds demand. |
+
+Nothing is stored but four headcounts. What is required, what it costs and what
+is short are derived from the fleet and the network every time they are asked
+for — `crates/sim-core/src/staff.rs`, over the pure functions in
+`sim_econ::staff`.
+
+Rivals pay wages on the same terms, and their route scoring includes the crew
+an aircraft needs. Both matter: without the first the player would be the only
+airline in the market paying salaries, and without the second a rival opens
+routes that cannot earn their crew — which is exactly how the weakest of them
+went under on the first measured run.
+
+**Wages come to 19.5 % of operating cost** in the reference campaign. A real
+airline runs somewhere around a quarter to a third, so the numbers are on the
+conservative side of defensible; that is the anchor the salaries were checked
+against rather than a feel for what seemed right.
+
+### What payroll did, and what it did not
+
+The player's operating margin on a monopoly trunk route fell from about 50 % to
+**39 %**. That is a real structural change, and it is as far as a cost line can
+take it.
+
+It also exposed something sharper. Adding a fixed cost took away the spare cash
+that used to let a small rival trade one route for another, and route trading
+turned out to be built on selling the aircraft at 60 % of list and buying the
+replacement at 100 % — destroying 40 % of an airframe's value to move it across
+the map. No airline does that, and the ones that could least afford it were
+exactly the regionals that make a market contested. Rivals now redeploy the
+aircraft they already own.
+
+That single correctness fix moved the reference run from **173 to 1736 of 3650
+days** on which a rival flew one of the player's own pairs.
+
+The player's result did not move at all, and that is not a measurement error:
+on Frankfurt–Hamburg the player is capacity-constrained, not demand-constrained
+— about 1150 travellers a day against 560 seats. A rival entering absorbs
+demand the player could never have carried. **Competition cannot discipline a
+monopolist who cannot serve the market anyway.** That is a sharper statement of
+the missing campaign arc than the previous one, and it points at capacity and
+slots rather than at the fare model.
 
 ### What the economy still does
 

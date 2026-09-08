@@ -82,7 +82,8 @@
     if (!current || current.expenses <= 0) return [];
     return [
       { key: 'Treibstoff', value: current.fuel, color: 'var(--value-poor)' },
-      { key: 'Crew', value: current.crew, color: 'var(--link)' },
+      { key: 'Crew (Flugstunden)', value: current.crew, color: 'var(--link)' },
+      { key: 'Gehälter', value: current.staff, color: 'var(--value-great)' },
       { key: 'Flughafengebühren', value: current.fees, color: 'var(--value-ok)' },
       { key: 'Wartung', value: current.maintenance, color: 'var(--value-bad)' },
     ].map((part) => ({ ...part, share: part.value / current.expenses }));
@@ -197,8 +198,10 @@
 
           <dt class="indent">Treibstoff</dt>
           <dd class="num negative">{money(-current.fuel)}</dd>
-          <dt class="indent">Crew</dt>
+          <dt class="indent">Crew (Flugstunden)</dt>
           <dd class="num negative">{money(-current.crew)}</dd>
+          <dt class="indent">Gehälter</dt>
+          <dd class="num negative">{money(-current.staff)}</dd>
           <dt class="indent">Flughafengebühren</dt>
           <dd class="num negative">{money(-current.fees)}</dd>
           <dt class="indent">Wartung</dt>

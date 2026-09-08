@@ -57,7 +57,7 @@ impl Sim {
     }
 
     pub fn snapshot(&self) -> Snapshot {
-        Snapshot::of(&self.world)
+        Snapshot::of(&self.world, &self.content)
     }
 
     /// The finance report. Separate from the snapshot because it carries the
@@ -75,6 +75,23 @@ impl Sim {
     }
 
     fn dispatch(&mut self, command: Command, events: &mut Vec<Event>) -> Result<(), Rejection> {
+        // Who has a crew is a function of the fleet, the network and the
+        // headcounts, so anything that changes one of those has to redecide
+        // it. Done once here rather than at each call site: a command added
+        // later would otherwise quietly fly an aircraft with nobody on board.
+        let structural = !matches!(command, Command::Tick { .. });
+        let result = self.dispatch_inner(command, events);
+        if structural && result.is_ok() {
+            crate::staff::recrew(&mut self.world, &self.content);
+        }
+        result
+    }
+
+    fn dispatch_inner(
+        &mut self,
+        command: Command,
+        events: &mut Vec<Event>,
+    ) -> Result<(), Rejection> {
         match command {
             Command::Tick { minutes } => {
                 self.tick(minutes, events);
@@ -172,6 +189,8 @@ impl Sim {
                 }
                 Ok(())
             }
+            Command::HireStaff { role, count } => self.hire_staff(&role, count),
+            Command::FireStaff { role, count } => self.fire_staff(&role, count),
             Command::TakeLoan { amount } => {
                 if !(1.0..=1e12).contains(&amount) {
                     return Err(Rejection::OutOfRange {
@@ -324,6 +343,54 @@ impl Sim {
         Ok(())
     }
 
+    fn hire_staff(&mut self, role: &str, count: u32) -> Result<(), Rejection> {
+        let role = sim_econ::staff::Role::from_label(role).ok_or_else(|| Rejection::UnknownRole {
+            role: role.to_string(),
+        })?;
+        if count == 0 {
+            return Err(Rejection::OutOfRange {
+                what: "count".into(),
+            });
+        }
+        let cost = crate::staff::recruitment_cost(role, count, &self.content);
+        if cost > self.world.airline.cash {
+            return Err(Rejection::InsufficientFunds {
+                needed: cost.units(),
+                available: self.world.airline.cash.units(),
+            });
+        }
+        self.world.airline.cash -= cost;
+        // Recruitment is a cost of employing people, so it goes on the same
+        // line their salaries do rather than inventing a category for it.
+        self.world.today.staff_cost += cost;
+        let now = self.world.airline.staff.of(role);
+        self.world.airline.staff.set(role, now + count);
+        Ok(())
+    }
+
+    fn fire_staff(&mut self, role: &str, count: u32) -> Result<(), Rejection> {
+        let role = sim_econ::staff::Role::from_label(role).ok_or_else(|| Rejection::UnknownRole {
+            role: role.to_string(),
+        })?;
+        let employed = self.world.airline.staff.of(role);
+        if count == 0 {
+            return Err(Rejection::OutOfRange {
+                what: "count".into(),
+            });
+        }
+        if count > employed {
+            return Err(Rejection::NotThatManyEmployed { employed, count });
+        }
+        // Severance is charged even when the airline cannot afford it: the
+        // obligation does not go away because the balance is low, and letting
+        // it push the airline negative is the honest outcome.
+        let cost = crate::staff::severance_cost(role, count, &self.content);
+        self.world.airline.cash -= cost;
+        self.world.today.staff_cost += cost;
+        self.world.airline.staff.set(role, employed - count);
+        Ok(())
+    }
+
     fn buy_aircraft(&mut self, type_id: &str) -> Result<(), Rejection> {
         let aircraft_type = self
             .content
@@ -354,6 +421,8 @@ impl Sim {
             location: base,
             status: AircraftStatus::Idle,
             route: None,
+            // Recrewed straight after, once it is in the fleet.
+            crewed: false,
         });
         Ok(())
     }
@@ -497,7 +566,12 @@ impl Sim {
 
         let aircraft = &mut self.world.aircraft[id];
         aircraft.location = landed_at;
-        aircraft.condition = (aircraft.condition - sim_ops::condition_loss(distance)).max(0.0);
+        // Technicians earn their salary here: a full roster keeps part of the
+        // wear off, an empty one none of it.
+        let relief = crate::staff::condition_relief(&self.world, &self.content);
+        let aircraft = &mut self.world.aircraft[id];
+        aircraft.condition =
+            (aircraft.condition - sim_ops::condition_loss(distance) * (1.0 - relief)).max(0.0);
         aircraft.status = AircraftStatus::Turnaround {
             minutes_remaining: sim_ops::turnaround_minutes(turnaround_base, load_factor),
         };
@@ -541,6 +615,12 @@ impl Sim {
         let ids: Vec<AircraftId> = self.world.aircraft.keys().collect();
         for id in ids {
             if !matches!(self.world.aircraft[id].status, AircraftStatus::Idle) {
+                continue;
+            }
+            // No crew, no departure. A hard stop rather than a penalty: an
+            // aircraft without a rostered crew does not fly, and the payroll
+            // is what the player pays to keep that from happening.
+            if !self.world.aircraft[id].crewed {
                 continue;
             }
             let Some(route_id) = self.world.aircraft[id].route else {
@@ -672,6 +752,13 @@ impl Sim {
         crate::market::allocate_day(&mut self.world, &self.content);
     }
 
+    /// Sets the roster to exactly what the airline needs, free of charge.
+    /// Only for opening a campaign - everywhere else, people are hired.
+    fn staff_to_requirement(&mut self) {
+        crate::staff::hire_to_requirement(&mut self.world, &self.content);
+        crate::staff::recrew(&mut self.world, &self.content);
+    }
+
     fn end_day(&mut self, events: &mut Vec<Event>) {
         // Standing maintenance: an aircraft costs money simply by existing,
         // which is what makes an idle fleet a real mistake.
@@ -685,6 +772,13 @@ impl Sim {
         self.world.airline.cash -= upkeep;
         self.world.today.maintenance_cost += upkeep;
 
+        // Salaries. Owed whether anything flew or not - that is the whole
+        // point of the line, and the reason an idle fleet is now expensive
+        // rather than merely unproductive.
+        let payroll = crate::staff::daily_payroll(&self.world, &self.content);
+        self.world.airline.cash -= payroll;
+        self.world.today.staff_cost += payroll;
+
         // Debt is serviced before the day closes, so a payment the airline
         // cannot make shows up as the negative balance it is.
         let servicing = crate::credit::service(&mut self.world.airline.loans);
@@ -695,9 +789,13 @@ impl Sim {
         crate::market::settle_competitors(&mut self.world, &self.content);
 
         // Reputation drifts toward the load factor achieved: full aircraft
-        // mean the network is serving demand well.
+        // mean the network is serving demand well. Being short of ground staff
+        // pulls that target down - queues and mishandled bags are what a
+        // passenger actually experiences, so it belongs here and not on
+        // dispatch.
         let load = self.world.today.load_factor();
-        let target = (load * 100.0).clamp(20.0, 95.0);
+        let penalty = crate::staff::ground_reputation_penalty(&self.world, &self.content);
+        let target = ((load * 100.0) - penalty).clamp(5.0, 95.0);
         self.world.airline.reputation += (target - self.world.airline.reputation) * 0.02;
 
         let ledger = self.world.today.clone();
@@ -756,6 +854,9 @@ pub fn new_campaign(
         },
         &mut Vec::new(),
     )?;
+    // Open correctly staffed. Making the player discover the roster before
+    // anything can take off would be a puzzle, not a decision.
+    sim.staff_to_requirement();
     Ok(sim)
 }
 
