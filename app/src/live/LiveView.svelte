@@ -57,6 +57,7 @@
       code: airport.code,
       lat: airport.lat,
       lon: airport.lon,
+      catchment: airport.catchment,
       rank:
         airport.code === snap?.homeBase
           ? 'base'
@@ -105,6 +106,11 @@
           progress: plane.legProgress,
           origin: plane.legOrigin,
           destination: plane.legDestination,
+          typeId: plane.typeId,
+          // Only the player's aircraft are individually simulated, so every
+          // marker currently wears the player's livery. The map is ready for
+          // rival machines the day the snapshot carries them.
+          airline: snap?.airlineName,
         },
       ];
     }),

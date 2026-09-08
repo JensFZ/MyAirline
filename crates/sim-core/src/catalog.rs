@@ -28,6 +28,11 @@ pub struct AirportView {
     pub runway_m: u32,
     pub movement_fee_per_tonne: f64,
     pub passenger_fee: f64,
+    /// Population the airport draws on, in millions. It is what the demand
+    /// model is built from, so it is also the honest measure of how big an
+    /// airport is - runway length is not: Athens and Dubai have the same
+    /// 4000 m, and eight times the difference in traffic.
+    pub catchment: f32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -60,6 +65,7 @@ impl Catalog {
                     runway_m: a.runway_m,
                     movement_fee_per_tonne: a.movement_fee_per_tonne,
                     passenger_fee: a.passenger_fee,
+                    catchment: a.catchment,
                 })
                 .collect(),
             aircraft_types: content

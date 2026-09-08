@@ -9,6 +9,11 @@
     progress: number;
     origin: string;
     destination: string;
+    /** Picks the silhouette and its size. */
+    typeId?: string;
+    /** Whose machine it is. The marker takes that airline's crest colour, so
+        a contested route can be read without opening anything. */
+    airline?: string;
   }
 
   export interface MapRoute {
@@ -26,7 +31,51 @@
     lon: number;
     /** Home base and served airports are drawn larger than the rest. */
     rank: 'base' | 'served' | 'other';
+    /** Population the airport draws on, in millions. Sets the marker size,
+        because the map should show at a glance which airports are worth
+        having - runway length does not: Athens and Dubai share a 4000 m
+        runway and eight times the difference in traffic. */
+    catchment?: number;
   }
+
+  /** Marker settings the artboard can drive.
+   *
+   * `silhouetteScale` is the zoom at which aircraft stop being arrowheads and
+   * become shapes. It is here rather than a constant so the artboard can pin
+   * it and measure both markers against the same camera and the same fleet -
+   * a fairer comparison than measuring across two commits. */
+  export const markerOptions = { silhouetteScale: 1400 };
+
+  /** Rolling draw timings.
+   *
+   * The map is the one place in this UI where added detail can cost frame
+   * time, so "not slower than before" has to be measurable rather than
+   * asserted. Off until something switches it on; the map artboard does.
+   */
+  export const frameStats = {
+    enabled: false,
+    samples: [] as number[],
+    record(ms: number) {
+      if (!this.enabled) return;
+      this.samples.push(ms);
+      if (this.samples.length > 240) this.samples.shift();
+    },
+    summary() {
+      const s = [...this.samples].sort((a, b) => a - b);
+      if (s.length === 0) return null;
+      const at = (q: number) => s[Math.min(s.length - 1, Math.floor(s.length * q))];
+      return {
+        n: s.length,
+        median: at(0.5),
+        p95: at(0.95),
+        max: s[s.length - 1],
+        mean: s.reduce((a, b) => a + b, 0) / s.length,
+      };
+    },
+    reset() {
+      this.samples.length = 0;
+    },
+  };
 </script>
 
 <script lang="ts">
@@ -44,6 +93,8 @@
    */
   import land from './land.json';
   import { greatCircleSegments, projectX, projectY, type Camera } from './projection';
+  import { drawingFor, lengthOf } from '../art/aircraft-art';
+  import { crestFor } from '../art/crest';
 
   interface Props {
     aircraft: MapAircraft[];
@@ -81,6 +132,42 @@
 
   const rings = land.rings as number[][];
 
+  /* Silhouettes and livery colours, both built once and kept.
+   *
+   * `Path2D` takes SVG path data directly, so the same geometry that draws the
+   * fleet list draws the map - there is no second aircraft shape to keep in
+   * step. Parsing it per aircraft per frame would be the expensive part, so it
+   * is parsed per type, once. */
+  const silhouettes = new Map<string, { path: Path2D; cx: number; cy: number; span: number }>();
+
+  function silhouette(typeId: string) {
+    let cached = silhouettes.get(typeId);
+    if (cached) return cached;
+    const art = drawingFor(typeId);
+    const path = new Path2D();
+    for (const d of [art.wing, art.winglet, art.stab, art.fin, art.fuselage]) {
+      if (d) path.addPath(new Path2D(d));
+    }
+    const [x, y, w, h] = art.bounds.split(' ').map(Number);
+    cached = { path, cx: x + w / 2, cy: y + h / 2, span: w };
+    silhouettes.set(typeId, cached);
+    return cached;
+  }
+
+  const liveries = new Map<string, string>();
+
+  function livery(airline: string | undefined) {
+    if (!airline) return COLORS.aircraft;
+    let colour = liveries.get(airline);
+    if (!colour) {
+      // The crest's light half: its dark field is meant to sit under a cream
+      // charge on a light screen, and disappears on a near-black map.
+      colour = crestFor(airline).secondary;
+      liveries.set(airline, colour);
+    }
+    return colour;
+  }
+
   /** Latitudes shown by default. Beyond this Mercator wastes most of the
    *  canvas on ice, and no airport in the world sits there. */
   const DEFAULT_BAND = 74;
@@ -106,6 +193,7 @@
   function draw() {
     const context = canvas?.getContext('2d');
     if (!context || width === 0 || height === 0) return;
+    const started = frameStats.enabled ? performance.now() : 0;
 
     const dpr = window.devicePixelRatio || 1;
     if (canvas!.width !== width * dpr || canvas!.height !== height * dpr) {
@@ -122,6 +210,8 @@
     drawRoutes(context);
     drawAirports(context);
     drawAircraft(context);
+
+    if (frameStats.enabled) frameStats.record(performance.now() - started);
   }
 
   function drawGraticule(context: CanvasRenderingContext2D) {
@@ -184,7 +274,12 @@
       const { x, y } = toScreen(airport.lat, airport.lon);
       if (x < -20 || x > width + 20 || y < -20 || y > height + 20) continue;
 
-      const radius = airport.rank === 'base' ? 4 : airport.rank === 'served' ? 3 : 1.6;
+      // Size says how big the airport is, colour says what it is to the
+      // player. One uniform dot for everything threw away the single most
+      // useful thing a map of an airline network can show: where the traffic
+      // is. The square root keeps Dubai from being seventeen times Hamburg.
+      const catchment = airport.catchment ?? 12;
+      const radius = 1.3 + Math.sqrt(Math.max(catchment, 0)) * 0.42;
       context.fillStyle =
         airport.rank === 'base'
           ? COLORS.airportBase
@@ -195,17 +290,34 @@
       context.arc(x, y, radius, 0, Math.PI * 2);
       context.fill();
 
+      // The home base wears a ring, so it is findable at a glance among two
+      // dozen dots without reading a single label.
+      if (airport.rank === 'base') {
+        context.strokeStyle = COLORS.airportBase;
+        context.lineWidth = 1.4;
+        context.beginPath();
+        context.arc(x, y, radius + 3.5, 0, Math.PI * 2);
+        context.stroke();
+      }
+
       // Codes only for airports the player actually uses; the rest would turn
       // the map into a wall of text.
       if (airport.rank !== 'other' && camera.scale > 700) {
         context.fillStyle = COLORS.label;
         context.font = '10px ui-monospace, monospace';
-        context.fillText(airport.code, x + 6, y + 3);
+        context.fillText(airport.code, x + radius + 4, y + 3);
       }
     }
   }
 
   function drawAircraft(context: CanvasRenderingContext2D) {
+    // Zoomed far out the map shows most of a hemisphere and a silhouette is a
+    // smear, so it drops back to the arrowhead. This is decided once per
+    // frame, not per aircraft.
+    // Below the threshold the map shows most of a hemisphere, where a 14 px
+    // aircraft over Europe is a smear rather than a shape.
+    const detailed = camera.scale >= markerOptions.silhouetteScale;
+
     for (const plane of aircraft) {
       const { x, y } = toScreen(plane.lat, plane.lon);
       if (x < -20 || x > width + 20 || y < -20 || y > height + 20) continue;
@@ -214,15 +326,27 @@
       context.save();
       context.translate(x, y);
       context.rotate(((plane.heading - 90) * Math.PI) / 180);
-      context.fillStyle = selected ? COLORS.aircraftSelected : COLORS.aircraft;
-      // A small arrowhead: at this scale an aircraft silhouette is mush.
-      context.beginPath();
-      context.moveTo(7, 0);
-      context.lineTo(-4, 4);
-      context.lineTo(-2, 0);
-      context.lineTo(-4, -4);
-      context.closePath();
-      context.fill();
+      context.fillStyle = selected ? COLORS.aircraftSelected : livery(plane.airline);
+
+      if (detailed && plane.typeId) {
+        // Marker length follows the type, compressed hard: a widebody should
+        // look bigger than a regional jet, but not twice as big, or the map
+        // turns into a size chart instead of a traffic picture.
+        const target = 11 + (lengthOf(plane.typeId) / 136) * 6;
+        const shape = silhouette(plane.typeId);
+        const k = target / shape.span;
+        context.scale(k, k);
+        context.translate(-shape.cx, -shape.cy);
+        context.fill(shape.path);
+      } else {
+        context.beginPath();
+        context.moveTo(7, 0);
+        context.lineTo(-4, 4);
+        context.lineTo(-2, 0);
+        context.lineTo(-4, -4);
+        context.closePath();
+        context.fill();
+      }
       context.restore();
 
       if (selected) {

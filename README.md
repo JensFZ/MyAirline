@@ -230,10 +230,13 @@ drift — at every size and against every ground the UI actually uses:
 http://localhost:5173/artboards/icons.html
 http://localhost:5173/artboards/crests.html
 http://localhost:5173/artboards/aircraft.html
+http://localhost:5173/artboards/map.html
 ```
 
-They are working tools, not documentation. The aircraft board caught four
-things the code looked fine for: the fin ran off the top of the box, the
+They are working tools, not documentation. The map board exists because the
+live view on day 0 has nothing in the air, and because "the richer marker cost
+no frame time" should be a measurement. The aircraft board caught four things
+the code looked fine for: the fin ran off the top of the box, the
 horizontal stabiliser read as an arm sticking out of the tail, the fin was
 swept forwards rather than aft, and the four-engine type's nacelles overlapped
 into one blob. None of that is visible in the numbers.
@@ -324,6 +327,46 @@ Two deliberate departures from the plan, both contained:
 - **Web Mercator with great-circle routes.** Mercator distorts area but
   preserves local shape, so countries look like themselves; routes drawn as
   great circles come out as the curves aircraft actually fly.
+
+### Markers
+
+Airports are sized by **catchment**, the population an airport draws on, which
+is also what the demand model is built from. Runway length was the field
+already on the bridge and it is the wrong one: Athens and Dubai share a 4000 m
+runway and eight times the difference in traffic. `catchment` was added to
+`AirportView` for this. The size runs on a square root so Dubai is not
+seventeen times Hamburg, and the home base wears a ring so it is findable among
+two dozen dots without reading a label.
+
+Aircraft are the `micro` silhouette from `lib/art/aircraft-art.ts`, rotated to
+the current heading and filled with the owning airline's crest colour. The
+geometry is the same module the fleet list draws from — `Path2D` takes SVG path
+data directly — so there is no second aircraft shape to keep in step. Parsing
+is per type, once, not per aircraft per frame. Below a zoom threshold the map
+falls back to the old arrowhead: at that scale it is showing most of a
+hemisphere and a 14 px aircraft over Europe is a smear.
+
+Only the player's aircraft are individually simulated, so every marker
+currently wears the player's livery. The colouring is there for the day the
+snapshot carries rival machines.
+
+The map exports `frameStats` and `markerOptions` for the artboard at
+`/artboards/map.html`, which mounts the real map over the real airport list
+with a seeded synthetic fleet and reads the draw timings. Measured at the same
+camera and the same scene, arrowhead against silhouette:
+
+| Aircraft | Arrowhead | Silhouette |
+|---:|---:|---:|
+| 0 | 3.2 ms | 3.2 ms |
+| 60 | 3.5 ms | 3.6 ms |
+| 200 | 4.4 ms | 4.5 ms |
+| 400 | 5.6 ms | 5.6 ms |
+
+Median draw time, 210 frames each. The cached `Path2D` is why the richer marker
+is free.
+
+Not done: weather and disruption symbols. There is no disruption in the
+simulation yet, and a marker for a state that does not exist is a decoration.
 
 ### Map data
 

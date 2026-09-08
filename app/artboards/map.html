@@ -1,0 +1,158 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Karte</title>
+<!--
+  Artboard for the map markers. Open
+  http://localhost:5173/artboards/map.html while the dev server runs.
+
+  It mounts the real WorldMap with a synthetic fleet over the real airport
+  list, because the live view on day 0 has nothing in the air and driving a
+  campaign until it does is a poor way to look at a marker. It also redraws
+  every frame and reads the map's own draw timings, so "the richer marker cost
+  no frame time" is a measurement rather than a claim.
+
+  The fleet is seeded, so a before/after comparison is of the same scene.
+-->
+<style>
+  body { margin: 0; font: 13px system-ui; background: #0b1017; color: #d7d5cf; }
+  .bar { display: flex; gap: 18px; align-items: center; padding: 8px 12px; background: #17171a; border-bottom: 1px solid #3a3a40; height: 28px; }
+  .bar label { display: flex; gap: 6px; align-items: center; color: #8b8983; }
+  .stats { margin-left: auto; font-family: ui-monospace, monospace; font-size: 12px; color: #f2b705; }
+  #host { position: absolute; inset: 45px 0 0 0; }
+  button { background: #26262a; color: #d7d5cf; border: 1px solid #3a3a40; border-radius: 3px; padding: 4px 10px; cursor: pointer; }
+</style>
+<div class="bar">
+  <label>Flugzeuge <input id="count" type="range" min="0" max="400" value="60" /><b id="countLabel">60</b></label>
+  <label><input id="animate" type="checkbox" checked /> bewegen</label>
+  <label>Marker
+    <select id="marker">
+      <option value="auto">automatisch (Zoom)</option>
+      <option value="silhouette">immer Silhouette</option>
+      <option value="arrow">immer Pfeilspitze</option>
+    </select>
+  </label>
+  <button id="reset">Messung zurücksetzen</button>
+  <span class="stats" id="stats">—</span>
+</div>
+<div id="host"></div>
+<script type="module">
+  import { mount } from 'svelte';
+  import WorldMap, { frameStats, markerOptions } from '/src/lib/map/WorldMap.svelte';
+  import { greatCirclePoint, bearing } from '/src/lib/map/projection';
+  import { scene } from './scene.svelte.js';
+  import catalog from '../../content/airports.json';
+
+  const AIRLINES = [
+    'Condor Air', 'Nordwind Express', 'Lufttransal', 'Hanseatic Air',
+    'Vuelo Sur', 'Alpina', 'Baltic Wings', 'Danube Air', 'Iberflight',
+  ];
+  const TYPES = ['rj-70', 'nb-150', 'nb-190', 'wb-280', 'wb-380'];
+
+  const airports = catalog.map((a, i) => ({
+    code: a.code,
+    lat: a.lat,
+    lon: a.lon,
+    catchment: a.catchment,
+    rank: a.code === 'EDDF' ? 'base' : i % 3 === 0 ? 'served' : 'other',
+  }));
+
+  let seed = 12345;
+  const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
+  const legs = Array.from({ length: 400 }, () => {
+    const ai = Math.floor(rnd() * airports.length);
+    const bi = (ai + 1 + Math.floor(rnd() * (airports.length - 1))) % airports.length;
+    const a = airports[ai];
+    const b = airports[bi];
+    return {
+      from: { lat: a.lat, lon: a.lon },
+      to: { lat: b.lat, lon: b.lon },
+      origin: a.code,
+      destination: b.code,
+      airline: AIRLINES[Math.floor(rnd() * AIRLINES.length)],
+      typeId: TYPES[Math.floor(rnd() * TYPES.length)],
+      phase: rnd(),
+      speed: 0.0006 + rnd() * 0.0016,
+    };
+  });
+
+  const routes = legs.slice(0, 40).map((l, i) => ({
+    id: `r${i}`, from: l.from, to: l.to, load: 0.3 + (i % 7) / 10, active: i % 3 !== 0,
+  }));
+
+  let count = 60;
+  let animate = true;
+  let t = 0;
+
+  function fleet() {
+    const out = [];
+    for (let i = 0; i < count; i++) {
+      const l = legs[i];
+      const p = (l.phase + t * l.speed) % 1;
+      const at = greatCirclePoint(l.from, l.to, p);
+      const ahead = greatCirclePoint(l.from, l.to, Math.min(1, p + 0.01));
+      out.push({
+        id: `a${i}`,
+        registration: `D-A${String(i).padStart(3, '0')}`,
+        lat: at.lat,
+        lon: at.lon,
+        heading: bearing(at, ahead),
+        progress: p,
+        origin: l.origin,
+        destination: l.destination,
+        airline: l.airline,
+        typeId: l.typeId,
+      });
+    }
+    return out;
+  }
+
+  scene.aircraft = fleet();
+  mount(WorldMap, {
+    target: document.getElementById('host'),
+    props: {
+      get aircraft() {
+        return scene.aircraft;
+      },
+      routes,
+      airports,
+      selectedId: 'a3',
+    },
+  });
+
+  frameStats.enabled = true;
+
+  const countInput = document.getElementById('count');
+  const countLabel = document.getElementById('countLabel');
+  countInput.oninput = () => {
+    count = +countInput.value;
+    countLabel.textContent = count;
+    frameStats.reset();
+  };
+  document.getElementById('animate').onchange = (e) => (animate = e.target.checked);
+  document.getElementById('marker').onchange = (e) => {
+    markerOptions.silhouetteScale =
+      e.target.value === 'silhouette' ? 0 : e.target.value === 'arrow' ? Infinity : 1400;
+    frameStats.reset();
+  };
+  document.getElementById('reset').onclick = () => frameStats.reset();
+
+  const statsEl = document.getElementById('stats');
+  function frame() {
+    if (animate) {
+      t += 1;
+      // Reassigning the whole array is what the live view does when a snapshot
+      // arrives, so this exercises the same path.
+      scene.aircraft = fleet();
+    }
+    const s = frameStats.summary();
+    statsEl.textContent = s
+      ? `${count} Flugzeuge · draw median ${s.median.toFixed(2)} ms · p95 ${s.p95.toFixed(2)} ms · max ${s.max.toFixed(2)} ms · n=${s.n}`
+      : '—';
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+
+  // Handy from the console when comparing two versions.
+  window.mapStats = frameStats;
+  window.markerOptions = markerOptions;
+</script>

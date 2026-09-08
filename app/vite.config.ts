@@ -9,6 +9,12 @@ export default defineConfig({
     // Needed so the simulation worker can be reached from a phone on the same
     // network during mobile testing.
     host: true,
+    fs: {
+      // The artboards under app/artboards/ read the real content files, so a
+      // marker is judged against the actual airports rather than a fixture
+      // that drifts. Dev server only; nothing outside app/ is bundled.
+      allow: ['..'],
+    },
   },
   build: {
     // es2022 has top-level await natively, which the wasm glue needs. Lowering
