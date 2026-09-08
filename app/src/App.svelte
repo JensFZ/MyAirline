@@ -21,6 +21,8 @@
   import SaveDialog from './screens/SaveDialog.svelte';
   import LiveView from './live/LiveView.svelte';
   import Icon from './lib/art/Icon.svelte';
+  import Logo from './lib/art/Logo.svelte';
+  import KeyArt from './lib/art/KeyArt.svelte';
 
   const game = new Game();
 
@@ -92,6 +94,7 @@
 
 {#if !started}
   <div class="boot">
+    <div class="boot-art" aria-hidden="true"><KeyArt /></div>
     <form
       class="boot-card"
       onsubmit={(e) => {
@@ -99,7 +102,7 @@
         void game.start({ airline: airlineName, base: homeBase.toUpperCase() });
       }}
     >
-      <h1>Airline</h1>
+      <Logo height={44} />
       <p class="lead">Eine Fluggesellschaft aufbauen — Strecken, Flotte, Bilanz.</p>
       <label>
         Name der Gesellschaft
@@ -356,30 +359,36 @@
 
   /* --- boot screen --- */
   .boot {
+    position: relative;
     display: flex;
     align-items: center;
-    justify-content: center;
+    justify-content: flex-start;
     height: 100%;
     padding: var(--space-6);
     background: var(--bg-chrome-dark);
+    overflow: hidden;
   }
 
+  .boot-art {
+    position: absolute;
+    inset: 0;
+  }
+
+  /* The form sits on the left because the picture's composition leaves that
+     third quiet - see the prompt in docs/art-prompts.md, which asks for it.
+     The scrim is what makes the inputs legible over either version. */
   .boot-card {
+    position: relative;
     display: flex;
     flex-direction: column;
     gap: var(--space-4);
     width: min(380px, 100%);
+    margin-left: min(6vw, 72px);
     padding: var(--space-7);
-    background: var(--bg-panel);
+    background: color-mix(in srgb, var(--bg-panel) 94%, transparent);
+    backdrop-filter: blur(3px);
     border: 1px solid var(--line);
     box-shadow: var(--shadow-float);
-  }
-
-  .boot-card h1 {
-    margin: 0;
-    font-size: 28px;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
   }
 
   .lead {
@@ -421,6 +430,16 @@
     margin: 0;
     color: var(--accent);
     font-size: var(--text-sm);
+  }
+
+  @media (max-width: 900px) {
+    .boot {
+      justify-content: center;
+    }
+
+    .boot-card {
+      margin-left: 0;
+    }
   }
 
   @media (pointer: coarse), (max-width: 900px) {

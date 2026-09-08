@@ -161,7 +161,7 @@ G2 allein heben das Spiel bereits sichtbar, auch wenn danach nichts folgt.
 | **G3** | Flugzeug-Silhouetten (B1) in Markt und Flotte | Fünf Muster, drei Stufen, Größenverhältnis maßstäblich |
 | **G4** | Kartenmarker (D2) | Frame-Zeit nicht schlechter als vorher — gemessen, nicht geschätzt |
 | **G5** | Logo (C1), Startbildschirm, App-Icon (C3) | Startbildschirm ohne Raster-Datei ansehnlich, mit Datei besser |
-| **G6** | Portrait-/KeyArt-Ladepfad (A2, C2) | Datei in `static/art/` ablegen genügt — kein Code-Eingriff |
+| **G6** | Portrait-/KeyArt-Ladepfad (A2, C2) | Datei in `public/art/` ablegen genügt — kein Code-Eingriff |
 | **G7** | Markt-/Flotten-Extras (B2) | — |
 
 Nach jedem Schritt: `svelte-check`, Web-Build, Tauri-Build, Bundle-Größe

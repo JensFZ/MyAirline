@@ -1,0 +1,90 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Marke</title>
+<!--
+  Artboard for the game's identity. Open
+  http://localhost:5173/artboards/brand.html while the dev server runs.
+
+  Mounts the real Logo and KeyArt components, so what is here is what the boot
+  screen shows. The logo is checked at the sizes it is actually used at and
+  against both grounds, and the key art at three window shapes, because it is
+  drawn with `slice` and a composition that only works at 16:9 is no good on a
+  square window.
+-->
+<style>
+  body { margin: 0; font: 13px system-ui; background: #e8e6e0; color: #1d1c19; }
+  h2 { font-size: 12px; margin: 18px 12px 8px; text-transform: uppercase; letter-spacing: .08em; color: #6b6862; }
+  .strip { display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-end; padding: 16px; background: #f6f5f1; border: 1px solid #cdcac2; margin: 0 12px; }
+  .strip.dark { background: #17171a; border-color: #3a3a40; color: #d7d5cf; }
+  .strip.accent { background: #c1272d; border-color: #c1272d; color: #fff; }
+  .item { display: flex; flex-direction: column; gap: 6px; align-items: center; }
+  code { font-size: 11px; opacity: .65; }
+  .frames { display: flex; flex-wrap: wrap; gap: 12px; padding: 0 12px 20px; }
+  .frame { border: 1px solid #cdcac2; position: relative; }
+  .frame span { position: absolute; left: 4px; top: 4px; z-index: 2; font-size: 10px; background: rgba(0,0,0,.5); color: #fff; padding: 1px 5px; }
+</style>
+
+<h2>Logo — hell</h2>
+<div class="strip" id="light"></div>
+<h2>Logo — dunkel</h2>
+<div class="strip dark" id="dark"></div>
+<h2>Logo — auf Akzent</h2>
+<div class="strip accent" id="accent"></div>
+
+<h2>Titelbild — Fensterformate</h2>
+<div class="frames" id="frames"></div>
+
+<script type="module">
+  import { mount } from 'svelte';
+  import Logo from '/src/lib/art/Logo.svelte';
+  import KeyArt from '/src/lib/art/KeyArt.svelte';
+
+  const SIZES = [
+    [72, 'full', 'Startbildschirm'],
+    [44, 'full', 'Bootkarte'],
+    [26, 'full', 'klein'],
+    [48, 'mark', 'Ladebildschirm'],
+    [24, 'mark', 'Titelleiste'],
+    [16, 'mark', 'Favicon-Größe'],
+  ];
+
+  for (const [id, color] of [['light', '#1d1c19'], ['dark', '#d7d5cf'], ['accent', '#ffffff']]) {
+    const host = document.getElementById(id);
+    for (const [height, variant, label] of SIZES) {
+      const cell = document.createElement('div');
+      cell.className = 'item';
+      const slot = document.createElement('div');
+      cell.append(slot);
+      const caption = document.createElement('code');
+      caption.textContent = `${variant} · ${height}px · ${label}`;
+      cell.append(caption);
+      host.append(cell);
+      mount(Logo, { target: slot, props: { height, variant, color } });
+    }
+  }
+
+  // The shapes that matter: a wide desktop window, a square-ish one, and a
+  // phone. `slice` crops differently in each.
+  const FRAMES = [
+    [520, 260, '16:9 — Desktop'],
+    [300, 300, '1:1 — schmales Fenster'],
+    [190, 380, '1:2 — Telefon'],
+  ];
+  const frames = document.getElementById('frames');
+  for (const [w, h, label] of FRAMES) {
+    for (const night of [false, true]) {
+      const box = document.createElement('div');
+      box.className = 'frame';
+      box.style.width = `${w}px`;
+      box.style.height = `${h}px`;
+      const tag = document.createElement('span');
+      tag.textContent = `${label}${night ? ' · Nacht' : ''}`;
+      box.append(tag);
+      const slot = document.createElement('div');
+      slot.style.cssText = 'position:absolute;inset:0';
+      box.append(slot);
+      frames.append(box);
+      mount(KeyArt, { target: slot, props: { night, src: '' } });
+    }
+  }
+</script>

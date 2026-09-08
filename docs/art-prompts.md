@@ -12,8 +12,8 @@ ihren Zusammenhalt.
 2. Erzeugen — geeignet sind Midjourney v7 (`--ar 1:1 --style raw`), Ideogram,
    oder ein lokales SDXL mit einem Ligne-claire-LoRA.
 3. Auf Zielgröße bringen und als WebP speichern (`cwebp -q 82`).
-4. Unter dem angegebenen Dateinamen in `app/static/art/…` ablegen.
-5. Zeile in `app/static/art/CREDITS.md` ergänzen: Datei, Werkzeug, Datum.
+4. Unter dem angegebenen Dateinamen in `app/public/art/…` ablegen.
+5. Zeile in `app/public/art/CREDITS.md` ergänzen: Datei, Werkzeug, Datum.
 
 **Kein Code-Eingriff nötig.** Die Ladeschicht sucht die Datei am angegebenen
 Pfad; ist sie da, wird sie benutzt, ist sie es nicht, greift der Vektor-Fallback.
@@ -23,7 +23,7 @@ Das Spiel ist ohne jedes Asset aus diesem Dokument vollständig spielbar.
 
 ## 1. Konkurrenz-Portraits
 
-**Ablage:** `app/static/art/portraits/<slug>.webp`
+**Ablage:** `app/public/art/portraits/<slug>.webp`
 **Größe:** 512 × 512, ≤ 40 kB
 **Fallback:** das prozedurale Airline-Wappen, groß gerendert
 
@@ -69,9 +69,10 @@ Wappen.
 
 ## 2. Key Art
 
-**Ablage:** `app/static/art/keyart/title.webp` und `title-night.webp`
+**Ablage:** `app/public/art/keyart/title.webp` und `title-night.webp`
 **Größe:** 1920 × 1080, ≤ 250 kB
-**Fallback:** CSS-Verlauf in Token-Farben
+**Fallback:** eine gezeichnete Vorfeldszene aus derselben Flugzeuggeometrie
+(`KeyArt.svelte`) — kein Platzhalter, sondern ein vollwertiges Titelbild
 
 ### Startbildschirm (Tagfassung)
 
@@ -104,7 +105,7 @@ single aircraft being towed…
 
 ## 3. Ereignisbilder (wenn das Ereignissystem kommt)
 
-**Ablage:** `app/static/art/events/<event-id>.webp`
+**Ablage:** `app/public/art/events/<event-id>.webp`
 **Größe:** 768 × 512 (3:2), ≤ 60 kB
 **Fallback:** ein Symbol aus dem Icon-Set
 

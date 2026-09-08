@@ -73,6 +73,13 @@ Jede Vektorgrafik muss im hellen Management-Theme **und** im dunklen
    und Akku und löst kein Problem, das dieses Spiel hat.
 5. **Keine externe Icon- oder Illustrationsbibliothek.** Die Handschrift ist der
    Punkt; ein Fremdset hätte eine andere.
+6. **Keine Schrift in der Wortmarke.** Ein Logo in `system-ui` ist auf Windows,
+   macOS und Android ein anderes Logo. Die sieben Buchstaben sind gezeichnet.
+
+**Ausnahme zur Akzent-Regel:** Die Marke selbst (Plate-Keil, App-Icon, Favicon)
+trägt `--accent`. Sie steht nur auf dem Startbildschirm und außerhalb der
+Anwendung, also nie neben einer aktiven Navigation, mit der sie konkurrieren
+könnte.
 
 ## Größenbudget
 
@@ -101,9 +108,11 @@ app/src/lib/art/
   aircraft-art.ts      type_id → Silhouette, Fallback nach Sitzzahl
   Crest.svelte         Airline-Wappen
   crest.ts             deterministischer Generator aus dem Namen
+  Logo.svelte          Marke und Wortmarke
+  logo.ts              gezeichnetes Alphabet + Markengeometrie
   Portrait.svelte      Raster-Portrait, Fallback auf das Wappen
-  KeyArt.svelte        Startbild, Fallback auf einen Token-Verlauf
-app/static/art/        Raster-Assets: portraits/, keyart/, events/
+  KeyArt.svelte        Startbild, Fallback auf eine gezeichnete Vorfeldszene
+app/public/art/        Raster-Assets: portraits/, keyart/, events/
 ```
 
 Getrennt von `lib/design/` (Komponenten) und `lib/map/` (Projektion und Canvas),
@@ -120,5 +129,5 @@ Test rot machen.
 
 Alle Vektorgrafiken entstehen im Projekt. Raster-Assets werden mit den Prompts
 aus [art-prompts.md](art-prompts.md) erzeugt oder beauftragt; Herkunft und
-Werkzeug jedes Assets gehören nach `app/static/art/CREDITS.md` — vor einer
+Werkzeug jedes Assets gehören nach `app/public/art/CREDITS.md` — vor einer
 Veröffentlichung ist das ohnehin erforderlich.

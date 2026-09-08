@@ -9,7 +9,8 @@
     "android:init": "tauri android init",
     "android:dev": "tauri android dev",
     "ios:init": "tauri ios init",
-    "ios:dev": "tauri ios dev"
+    "ios:dev": "tauri ios dev",
+    "brand": "node --experimental-strip-types tools/build-favicon.mjs && python tools/build_icon.py && tauri icon src-tauri/icon-source.png"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.11.4"

@@ -223,7 +223,19 @@ both densities.
   the cheatline take the owning airline's crest colour, so in a mixed list you
   can see whose machine it is without reading the registration.
 
-Three artboards render the real registries — no second copy of the path data to
+- **`logo.ts` / `Logo.svelte`** — the game's mark and wordmark. The seven
+  letters are drawn, not set: a logo in `system-ui` is a different logo on
+  Windows, macOS and Android, which is the same objection that removed the
+  Unicode glyphs from the navigation. Only six shapes are needed. The mark is a
+  dark plate, a red corner wedge and the fleet's own aircraft silhouette — the
+  plate's structure is inherited from the icon the project already shipped,
+  because an icon sitting in a taskbar should not change shape.
+- **`KeyArt.svelte`** — the boot screen's picture. A painted version can be
+  dropped in (see below); until then it draws an apron scene from the same
+  aircraft geometry, in flat poster bands. That is not a placeholder: a broken
+  image on the first screen a player sees would be the worst place for one.
+
+Four artboards render the real registries — no second copy of the path data to
 drift — at every size and against every ground the UI actually uses:
 
 ```
@@ -231,11 +243,14 @@ http://localhost:5173/artboards/icons.html
 http://localhost:5173/artboards/crests.html
 http://localhost:5173/artboards/aircraft.html
 http://localhost:5173/artboards/map.html
+http://localhost:5173/artboards/brand.html
 ```
 
 They are working tools, not documentation. The map board exists because the
 live view on day 0 has nothing in the air, and because "the richer marker cost
-no frame time" should be a measurement. The aircraft board caught four things
+no frame time" should be a measurement. The brand board shows the key art at
+three window shapes, because it is drawn with `slice` and a composition that
+only works at 16:9 is no good on a phone. The aircraft board caught four things
 the code looked fine for: the fin ran off the top of the box, the
 horizontal stabiliser read as an arm sticking out of the tail, the fin was
 swept forwards rather than aft, and the four-engine type's nacelles overlapped
@@ -243,8 +258,26 @@ into one blob. None of that is visible in the numbers.
 
 Raster assets (competitor portraits, key art, event images) are not in the
 repository. `docs/art-prompts.md` holds the prompts to generate them and the
-paths to drop them at; every one of those slots has a vector fallback, so the
-game is complete without a single image file and better with them.
+paths to drop them at, under `app/public/art/`; every one of those slots has a
+vector fallback, so the game is complete without a single image file and better
+with them.
+
+### The mark, and the things generated from it
+
+The favicon and the application icon are generated, never hand-copied — a
+favicon traced out of the mark is a second mark, and nothing keeps a copy in
+step:
+
+```bash
+pnpm brand   # favicon.svg, icon-source.png, and every platform icon
+```
+
+`tools/build-favicon.mjs` writes `app/public/favicon.svg` straight from
+`logo.ts`. `tools/build_icon.py` rasterises the same mark at 1024 px: Python
+has the image library but cannot import TypeScript, so it asks Node for the
+path data through `tools/mark-paths.mjs`. The first version of that script read
+`logo.ts` with regular expressions and broke the moment the mark stopped being
+a literal string.
 
 ## Saves
 

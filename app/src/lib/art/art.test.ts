@@ -21,6 +21,14 @@ import { dirname, join } from 'node:path';
 import { crestFor, SHAPE_PATH, DIVISION_PATH, CHARGE_ART } from './crest.ts';
 import { icons, iconNames } from './icons.ts';
 import { drawingFor, lengthOf, DRAWN_TYPES, BOX } from './aircraft-art.ts';
+import {
+  wordmark,
+  MARK_PLATE,
+  MARK_WEDGE,
+  MARK_CRAFT,
+  MARK_CRAFT_TRANSFORM,
+  MARK_COLORS,
+} from './logo.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const contentDir = join(here, '..', '..', '..', '..', 'content');
@@ -156,4 +164,64 @@ test('an unknown type falls back on the nearest capacity', () => {
   const large = drawingFor('not-a-type', 400);
   assert.ok(small.fuselage.length > 0);
   assert.notEqual(small.fuselage, large.fuselage, 'the fallback ignores capacity');
+});
+
+test('the wordmark sets every letter of the name', () => {
+  const set = wordmark('AIRLINE');
+  // A I R L I N E: 2 + 1 + 3 + 1 + 1 + 1 + 2 stems.
+  assert.equal(set.groups.length, 11);
+  assert.ok(set.width > 0);
+  // Left to right, and no glyph on top of the one before it.
+  for (let i = 1; i < set.groups.length; i++) {
+    assert.ok(set.groups[i].x >= set.groups[i - 1].x, 'glyphs run backwards');
+  }
+});
+
+test('the wordmark skips letters it cannot draw rather than failing', () => {
+  // A caller trying another word should get something on screen, not a crash
+  // and not a blank.
+  const set = wordmark('AIRLINEXYZ');
+  assert.equal(set.groups.length, wordmark('AIRLINE').groups.length);
+  assert.equal(wordmark('').groups.length, 0);
+  assert.equal(wordmark('').width, 0);
+});
+
+test('the wordmark is case-insensitive', () => {
+  assert.deepEqual(wordmark('airline'), wordmark('AIRLINE'));
+});
+
+/* The mark is drawn twice - as SVG in the app, and rasterised into the app
+ * icon by tools/build_icon.py through tools/mark-paths.mjs. Both read these
+ * exports, so what has to hold is that they exist and stay in the shape the
+ * icon tool can parse. */
+test('the mark exposes what the icon tool needs', () => {
+  assert.ok(MARK_PLATE.startsWith('M'));
+  assert.match(MARK_PLATE, /A\s*[\d.]+/, 'the plate has no corner radius to read');
+  assert.ok(MARK_WEDGE.startsWith('M'));
+  assert.ok(MARK_CRAFT.length >= 3, 'the aircraft lost its parts');
+  assert.match(MARK_CRAFT_TRANSFORM, /^translate\(-?[\d.]+ -?[\d.]+\) scale\(-?[\d.]+\)$/);
+  for (const key of ['plate', 'wedge', 'craft'] as const) {
+    assert.match(MARK_COLORS[key], /^#[0-9a-f]{6}$/i, key);
+  }
+});
+
+test('the mark uses the fleet geometry rather than its own aeroplane', () => {
+  const drawing = drawingFor('nb-190');
+  for (const part of [drawing.fuselage, drawing.fin, drawing.wing]) {
+    assert.ok(MARK_CRAFT.includes(part), 'the mark has drifted from the aircraft module');
+  }
+});
+
+test('the mark fits inside its plate', () => {
+  const match = /^translate\((-?[\d.]+) (-?[\d.]+)\) scale\((-?[\d.]+)\)$/.exec(
+    MARK_CRAFT_TRANSFORM,
+  );
+  assert.ok(match);
+  const [, dx, dy, scale] = match.map(Number);
+  const [bx, by, bw, bh] = drawingFor('nb-190').bounds.split(' ').map(Number);
+  const left = bx * scale + dx;
+  const top = by * scale + dy;
+  assert.ok(left >= 0 && left < 8, `aircraft starts at ${left}`);
+  assert.ok(left + bw * scale <= 32, 'aircraft runs off the plate');
+  assert.ok(top >= 0 && top + bh * scale <= 32, 'aircraft runs off the plate vertically');
 });
