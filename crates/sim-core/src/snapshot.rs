@@ -45,6 +45,14 @@ pub struct CompetitorView {
     /// included.
     pub market_share: f32,
     pub bankrupt: bool,
+    /// How many of the player's active routes this airline also flies.
+    ///
+    /// The one number that turns a rival from a name in a table into
+    /// something the player has to answer. It is counted here rather than
+    /// sent as a route list: eight airlines with twenty routes each would put
+    /// a hundred and sixty entries into every snapshot, at up to sixteen
+    /// snapshots a second, to answer a question that is one integer wide.
+    pub contested_routes: u32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -195,6 +203,21 @@ impl Snapshot {
                             c.passengers_yesterday as f32 / total as f32
                         },
                         bankrupt: c.bankrupt,
+                        contested_routes: world
+                            .routes
+                            .iter()
+                            .filter(|(_, route)| route.active)
+                            .filter(|(_, route)| {
+                                c.routes.iter().any(|rival| {
+                                    same_pair(
+                                        rival.origin,
+                                        rival.destination,
+                                        route.origin,
+                                        route.destination,
+                                    )
+                                })
+                            })
+                            .count() as u32,
                     })
                     .collect()
             },
@@ -218,15 +241,25 @@ impl Snapshot {
     }
 }
 
+/// Whether two routes are the same city pair. Direction does not matter: a
+/// route EDDF-EDDH and one EDDH-EDDF compete for the same travellers.
+fn same_pair(
+    a: crate::ids::AirportId,
+    b: crate::ids::AirportId,
+    c: crate::ids::AirportId,
+    d: crate::ids::AirportId,
+) -> bool {
+    (a == c && b == d) || (a == d && b == c)
+}
+
 /// How many rivals fly a city pair, and what they charge on average.
 fn rivals_on(
     world: &World,
     origin: crate::ids::AirportId,
     destination: crate::ids::AirportId,
 ) -> (u32, Option<f64>) {
-    let matches = |a: crate::ids::AirportId, b: crate::ids::AirportId| {
-        (a == origin && b == destination) || (a == destination && b == origin)
-    };
+    let matches =
+        |a: crate::ids::AirportId, b: crate::ids::AirportId| same_pair(a, b, origin, destination);
     let mut count = 0u32;
     let mut total = 0.0;
     for airline in &world.competitors {
@@ -241,5 +274,98 @@ fn rivals_on(
         (0, None)
     } else {
         (count, Some(total / count as f64))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::command::Command;
+    use crate::ids::AirportId;
+    use crate::sim::new_campaign;
+    use crate::time::Date;
+    use sim_content::Content;
+
+    fn campaign() -> crate::sim::Sim {
+        new_campaign(
+            "Condor Air",
+            "EDDF",
+            Date {
+                year: 2000,
+                month: 1,
+                day: 1,
+            },
+            7,
+            Content::embedded().unwrap(),
+        )
+        .unwrap()
+    }
+
+    /// The count the competition screen is built on. It has to be the pair,
+    /// not the direction: a rival flying EDDH-EDDF is on the player's
+    /// EDDF-EDDH route, and telling the player otherwise would be worse than
+    /// telling them nothing.
+    #[test]
+    fn a_rival_on_the_same_pair_counts_as_contested_either_way() {
+        let mut sim = campaign();
+        sim.apply(Command::OpenRoute {
+            origin: "EDDF".into(),
+            destination: "EDDH".into(),
+            price: 120.0,
+            daily_frequency: 2,
+        });
+
+        let before: u32 = sim
+            .snapshot()
+            .competitors
+            .iter()
+            .map(|c| c.contested_routes)
+            .sum();
+
+        // Point the first rival's first route at the same pair, reversed.
+        let world = sim.world_mut();
+        assert!(!world.competitors.is_empty());
+        assert!(
+            !world.competitors[0].routes.is_empty(),
+            "the seeded rival should already fly something"
+        );
+        world.competitors[0].routes[0].origin = AirportId::new("EDDH");
+        world.competitors[0].routes[0].destination = AirportId::new("EDDF");
+
+        let after = sim.snapshot();
+        assert_eq!(
+            after.competitors[0].contested_routes, 1,
+            "the reversed pair was not recognised"
+        );
+        assert!(
+            after
+                .competitors
+                .iter()
+                .map(|c| c.contested_routes)
+                .sum::<u32>()
+                > before
+        );
+    }
+
+    #[test]
+    fn a_closed_route_is_not_contested() {
+        let mut sim = campaign();
+        sim.apply(Command::OpenRoute {
+            origin: "EDDF".into(),
+            destination: "EDDH".into(),
+            price: 120.0,
+            daily_frequency: 2,
+        });
+        let world = sim.world_mut();
+        world.competitors[0].routes[0].origin = AirportId::new("EDDF");
+        world.competitors[0].routes[0].destination = AirportId::new("EDDH");
+        assert_eq!(sim.snapshot().competitors[0].contested_routes, 1);
+
+        let route_id = sim.snapshot().routes[0].id.clone();
+        sim.apply(Command::CloseRoute { route_id });
+        assert_eq!(
+            sim.snapshot().competitors[0].contested_routes,
+            0,
+            "a route the player has closed is not contested"
+        );
     }
 }

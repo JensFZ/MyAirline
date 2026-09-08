@@ -9,4 +9,14 @@ personality: string, base: string, reputation: number, routes: number, passenger
  * 0..=1 of yesterday's passengers across every airline, the player
  * included.
  */
-marketShare: number, bankrupt: boolean, };
+marketShare: number, bankrupt: boolean, 
+/**
+ * How many of the player's active routes this airline also flies.
+ *
+ * The one number that turns a rival from a name in a table into
+ * something the player has to answer. It is counted here rather than
+ * sent as a route list: eight airlines with twenty routes each would put
+ * a hundred and sixty entries into every snapshot, at up to sixteen
+ * snapshots a second, to answer a question that is one integer wide.
+ */
+contestedRoutes: number, };

@@ -31,6 +31,9 @@
 <h2>Logo — auf Akzent</h2>
 <div class="strip accent" id="accent"></div>
 
+<h2>Porträts — Fallback ohne Bilddatei</h2>
+<div class="strip" id="portraits"></div>
+
 <h2>Titelbild — Fensterformate</h2>
 <div class="frames" id="frames"></div>
 
@@ -38,6 +41,8 @@
   import { mount } from 'svelte';
   import Logo from '/src/lib/art/Logo.svelte';
   import KeyArt from '/src/lib/art/KeyArt.svelte';
+  import Portrait from '/src/lib/art/Portrait.svelte';
+  import { slug } from '/src/lib/art/portraits.ts';
 
   const SIZES = [
     [72, 'full', 'Startbildschirm'],
@@ -61,6 +66,26 @@
       host.append(cell);
       mount(Logo, { target: slot, props: { height, variant, color } });
     }
+  }
+
+  // The eight rivals, as they look with no painted portrait in
+  // app/public/art/portraits/. Drop one in and this row shows it instead -
+  // that is the whole contract, and it is worth being able to see.
+  const RIVALS = [
+    'Nordwind Express', 'Lufttransal', 'Hanseatic Air', 'Vuelo Sur',
+    'Alpina', 'Baltic Wings', 'Danube Air', 'Iberflight',
+  ];
+  const portraits = document.getElementById('portraits');
+  for (const name of RIVALS) {
+    const cell = document.createElement('div');
+    cell.className = 'item';
+    const slot = document.createElement('div');
+    cell.append(slot);
+    const caption = document.createElement('code');
+    caption.textContent = slug(name) + '.webp';
+    cell.append(caption);
+    portraits.append(cell);
+    mount(Portrait, { target: slot, props: { name, size: 96 } });
   }
 
   // The shapes that matter: a wide desktop window, a square-ish one, and a

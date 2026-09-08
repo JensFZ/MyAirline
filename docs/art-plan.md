@@ -58,9 +58,16 @@ Acht Prompts in [art-prompts.md](art-prompts.md#1-konkurrenz-portraits).
 Fehlt die Datei, rendert `Portrait.svelte` das Wappen aus A1 groß — das Spiel
 funktioniert vollständig ohne Raster-Assets und wird mit ihnen besser.
 
-**Einbindung:** neues Konkurrenz-Detail-Panel — Portrait, Wappen, Beschreibung
-der Persönlichkeit, Marktanteil, gemeinsame Strecken. Das ist zugleich der erste
-Ort, an dem dem Spieler die KI-Persönlichkeiten überhaupt erklärt werden.
+**Einbindung:** neuer Screen **Konkurrenz** — Liste aller Gesellschaften samt
+Spieler, dazu ein Detailpanel mit Portrait, Wappen, Beschreibung der
+Persönlichkeit, Marktanteil und der Zahl der gemeinsamen Strecken. Das ist
+zugleich der erste Ort, an dem dem Spieler die KI-Persönlichkeiten überhaupt
+erklärt werden.
+
+*Umgesetzt als eine Zahl statt einer Streckenliste:* `contestedRoutes` wird im
+Kern gezählt. Acht Gesellschaften mit je zwanzig Strecken wären 160 Einträge in
+jedem Snapshot, bei bis zu sechzehn Snapshots pro Sekunde — für eine Frage, die
+ein Integer breit ist.
 
 ---
 

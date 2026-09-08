@@ -230,6 +230,12 @@ both densities.
   dark plate, a red corner wedge and the fleet's own aircraft silhouette — the
   plate's structure is inherited from the icon the project already shipped,
   because an icon sitting in a taskbar should not change shape.
+- **`portraits.ts` / `Portrait.svelte`** — where a rival's painted portrait
+  lives, and what its personality means. The path is derived from the airline
+  name, so dropping `nordwind-express.webp` into `app/public/art/portraits/`
+  makes it appear: no registry, no list to keep in step with
+  `content/competitors.json`. Without a file it shows the airline's crest,
+  which is a real mark rather than a placeholder.
 - **`KeyArt.svelte`** — the boot screen's picture. A painted version can be
   dropped in (see below); until then it draws an apron scene from the same
   aircraft geometry, in flat poster bands. That is not a placeholder: a broken
@@ -257,10 +263,12 @@ swept forwards rather than aft, and the four-engine type's nacelles overlapped
 into one blob. None of that is visible in the numbers.
 
 Raster assets (competitor portraits, key art, event images) are not in the
-repository. `docs/art-prompts.md` holds the prompts to generate them and the
-paths to drop them at, under `app/public/art/`; every one of those slots has a
-vector fallback, so the game is complete without a single image file and better
-with them.
+repository. `docs/art-prompts.md` holds the prompts to generate them and
+`app/public/art/README.md` the paths to drop them at; every one of those slots
+has a vector fallback, so the game is complete without a single image file and
+better with them. Both load paths were checked end to end by putting a file in
+and taking it out again — the fallback is replaced with no code change, which
+is the whole point of the arrangement.
 
 ### The mark, and the things generated from it
 
@@ -278,6 +286,23 @@ has the image library but cannot import TypeScript, so it asks Node for the
 path data through `tools/mark-paths.mjs`. The first version of that script read
 `logo.ts` with regular expressions and broke the moment the mark stopped being
 a literal string.
+
+## Competition
+
+The AI has been running since M4 — four personalities that price, expand and
+retreat differently — and for a long time the player met it as one number in
+the route list. The **Konkurrenz** screen is where it becomes answerable: who
+the rivals are, what their strategy actually does in words the player can act
+on, and how many of the player's routes each one is sitting on.
+
+That last number, `contestedRoutes`, is counted in the core rather than sent as
+a route list. Eight airlines with twenty routes each would put a hundred and
+sixty entries into every snapshot, at up to sixteen snapshots a second, to
+answer a question that is one integer wide. Direction does not count: a rival
+flying EDDH–EDDF is on the player's EDDF–EDDH route, and two tests hold that.
+
+The screen's per-rival numbers do not sum to the header's "umkämpft" count, on
+purpose: two rivals on one route is one contested route, not two.
 
 ## Saves
 

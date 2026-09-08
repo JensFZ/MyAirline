@@ -29,6 +29,7 @@ import {
   MARK_CRAFT_TRANSFORM,
   MARK_COLORS,
 } from './logo.ts';
+import { slug, portraitPath, profileFor, DESCRIBED_PERSONALITIES } from './portraits.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const contentDir = join(here, '..', '..', '..', '..', 'content');
@@ -224,4 +225,63 @@ test('the mark fits inside its plate', () => {
   assert.ok(left >= 0 && left < 8, `aircraft starts at ${left}`);
   assert.ok(left + bw * scale <= 32, 'aircraft runs off the plate');
   assert.ok(top >= 0 && top + bh * scale <= 32, 'aircraft runs off the plate vertically');
+});
+
+/* The portrait contract: a file dropped into app/public/art/portraits/ has to
+ * be found without any code change, which only holds if the slug is stable and
+ * matches what docs/art-prompts.md tells someone to name the file. */
+test('every rival has a portrait path, and they are all distinct', () => {
+  const paths = new Set<string>();
+  for (const { name } of competitors) {
+    const path = portraitPath(name);
+    assert.match(path, /^\/art\/portraits\/[a-z0-9-]+\.webp$/, name);
+    paths.add(path);
+  }
+  assert.equal(paths.size, competitors.length, 'two rivals share a portrait file');
+});
+
+test('the documented filenames are the ones the code asks for', () => {
+  // These strings are also in docs/art-prompts.md. If the slug rule changes,
+  // the eight files someone has already generated stop being found.
+  assert.equal(slug('Nordwind Express'), 'nordwind-express');
+  assert.equal(slug('Lufttransal'), 'lufttransal');
+  assert.equal(slug('Hanseatic Air'), 'hanseatic-air');
+  assert.equal(slug('Vuelo Sur'), 'vuelo-sur');
+  assert.equal(slug('Alpina'), 'alpina');
+  assert.equal(slug('Baltic Wings'), 'baltic-wings');
+  assert.equal(slug('Danube Air'), 'danube-air');
+  assert.equal(slug('Iberflight'), 'iberflight');
+});
+
+test('the slug survives what a player can type', () => {
+  assert.equal(slug('  Condor   Air  '), 'condor-air');
+  assert.equal(slug('Lufthansa Cityline GmbH & Co.'), 'lufthansa-cityline-gmbh-co');
+  // Umlauts are transliterated, not dropped: `luftbrucke` would be a different
+  // word, and a stripped accent silently changes the filename.
+  assert.equal(slug('Luftbrücke'), 'luftbruecke');
+  assert.equal(slug('Åsa Air'), 'asa-air');
+  assert.equal(slug('Straße Air'), 'strasse-air');
+});
+
+test('every personality the content uses is described', () => {
+  const used = new Set(
+    (
+      JSON.parse(
+        readFileSync(join(contentDir, 'competitors.json'), 'utf8'),
+      ) as { personality: string }[]
+    ).map((c) => c.personality),
+  );
+  for (const personality of used) {
+    assert.ok(
+      DESCRIBED_PERSONALITIES.includes(personality),
+      `${personality} has no description on the competition screen`,
+    );
+  }
+});
+
+test('an unknown personality reads as unknown rather than throwing', () => {
+  // A new variant in sim-ai should degrade, not break the screen.
+  const profile = profileFor('SomethingNew');
+  assert.ok(profile.label.length > 0);
+  assert.ok(profile.summary.length > 0);
 });
