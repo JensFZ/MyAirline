@@ -11,6 +11,7 @@
   import StatChip from '../lib/design/StatChip.svelte';
   import MiniBar from '../lib/design/MiniBar.svelte';
   import InspectorPanel from '../lib/design/InspectorPanel.svelte';
+  import Aircraft from '../lib/art/Aircraft.svelte';
 
   interface Props {
     game: Game;
@@ -39,6 +40,7 @@
   };
 
   const columns: Column<AircraftView>[] = [
+    { key: 'art', label: '', width: '60px', priority: 'primary' },
     { key: 'registration', label: 'Kennung', width: '110px', priority: 'primary', compare: (a, b) => a.registration.localeCompare(b.registration) },
     { key: 'type', label: 'Typ', width: '90px', priority: 'primary', compare: (a, b) => a.typeId.localeCompare(b.typeId) },
     { key: 'seats', label: 'Sitze', width: '70px', align: 'right', priority: 'secondary', compare: (a, b) => a.seats - b.seats, tooltip: 'Sitzplätze in der aktuellen Kabinenkonfiguration.' },
@@ -59,7 +61,15 @@
       empty="Noch keine Flugzeuge. Im Flugzeugmarkt lässt sich das ändern."
     >
       {#snippet cell(row, column)}
-        {#if column.key === 'registration'}
+        {#if column.key === 'art'}
+          <Aircraft
+            typeId={row.typeId}
+            seats={row.seats}
+            width={56}
+            detail="inline"
+            airline={snap?.airlineName}
+          />
+        {:else if column.key === 'registration'}
           <b>{row.registration}</b>
         {:else if column.key === 'type'}
           {row.typeId}
@@ -88,6 +98,18 @@
       open={true}
       onclose={() => (selectedId = null)}
     >
+      <div class="portrait">
+        <Aircraft
+          typeId={selected.typeId}
+          seats={selected.seats}
+          width={240}
+          detail="hero"
+          airline={snap?.airlineName}
+          condition={selected.condition}
+          title={`${selected.registration}, ${selected.typeId}`}
+        />
+      </div>
+
       <dl class="facts">
         <dt>Sitze</dt>
         <dd class="num">{selected.seats}</dd>
@@ -172,6 +194,18 @@
     flex: 1;
     min-width: 0;
     min-height: 0;
+  }
+
+  /* The aircraft sits on its own ground rather than on the panel, so the
+     cream fuselage does not disappear into the panel's cream. */
+  .portrait {
+    display: flex;
+    justify-content: center;
+    padding: var(--space-3) 0;
+    margin-bottom: var(--space-4);
+    background: var(--bg-panel-alt);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
   }
 
   .facts {

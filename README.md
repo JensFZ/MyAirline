@@ -212,13 +212,31 @@ both densities.
   in `content/competitors.json`, because a change to the hash or the palette
   would silently give every rival in every save a new identity.
 
-Two artboards render the real registries — no second copy of the path data to
+- **`aircraft-art.ts` / `Aircraft.svelte`** — the five types in side view. Not
+  five drawings but five sets of numbers through one constructor, which is what
+  makes them a family and what makes the scale honest: every type is drawn into
+  the same box with its nose at the same place, so a 70-seat regional jet fills
+  less of it than a 380-seat widebody by construction rather than by my
+  judgement. Three detail levels — `micro` for a map marker (its own tight box,
+  one solid shape in the owner's colour), `inline` for a table row, `hero` for a
+  detail panel. The livery is not part of the drawing: the fin, the winglets and
+  the cheatline take the owning airline's crest colour, so in a mixed list you
+  can see whose machine it is without reading the registration.
+
+Three artboards render the real registries — no second copy of the path data to
 drift — at every size and against every ground the UI actually uses:
 
 ```
 http://localhost:5173/artboards/icons.html
 http://localhost:5173/artboards/crests.html
+http://localhost:5173/artboards/aircraft.html
 ```
+
+They are working tools, not documentation. The aircraft board caught four
+things the code looked fine for: the fin ran off the top of the box, the
+horizontal stabiliser read as an arm sticking out of the tail, the fin was
+swept forwards rather than aft, and the four-engine type's nacelles overlapped
+into one blob. None of that is visible in the numbers.
 
 Raster assets (competitor portraits, key art, event images) are not in the
 repository. `docs/art-prompts.md` holds the prompts to generate them and the

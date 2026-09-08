@@ -9,6 +9,7 @@
   import type { AircraftTypeView } from '../lib/bridge/generated/AircraftTypeView';
   import DataTable, { type Column } from '../lib/design/DataTable.svelte';
   import StatChip from '../lib/design/StatChip.svelte';
+  import Aircraft from '../lib/art/Aircraft.svelte';
 
   interface Props {
     game: Game;
@@ -20,6 +21,10 @@
   const cash = $derived(game.snapshot?.cash ?? 0);
 
   const columns: Column<AircraftTypeView & { id: string }>[] = [
+    // The drawing carries the one comparison the numbers make hardest: how
+    // big this aircraft actually is. All five share a drawing box, so the
+    // column is a size chart as much as decoration.
+    { key: 'art', label: '', width: '68px', priority: 'primary' },
     { key: 'name', label: 'Muster', width: 'minmax(160px, 1.4fr)', priority: 'primary', compare: (a, b) => a.name.localeCompare(b.name) },
     { key: 'seats', label: 'Sitze', width: '80px', align: 'right', priority: 'primary', compare: (a, b) => a.seats - b.seats },
     { key: 'range', label: 'Reichweite', width: '110px', align: 'right', priority: 'secondary', compare: (a, b) => a.rangeKm - b.rangeKm },
@@ -41,7 +46,9 @@
   <div class="table-wrap">
     <DataTable rows={types} {columns} empty="Kein Katalog geladen.">
       {#snippet cell(row, column)}
-        {#if column.key === 'name'}
+        {#if column.key === 'art'}
+          <Aircraft typeId={row.id} seats={row.seats} width={64} detail="inline" />
+        {:else if column.key === 'name'}
           <b>{row.name}</b>
         {:else if column.key === 'seats'}
           <span class="num">{row.seats}</span>

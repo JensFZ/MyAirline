@@ -20,11 +20,15 @@ import { dirname, join } from 'node:path';
 
 import { crestFor, SHAPE_PATH, DIVISION_PATH, CHARGE_ART } from './crest.ts';
 import { icons, iconNames } from './icons.ts';
+import { drawingFor, lengthOf, DRAWN_TYPES, BOX } from './aircraft-art.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const contentDir = join(here, '..', '..', '..', '..', 'content');
 const competitors: { name: string }[] = JSON.parse(
   readFileSync(join(contentDir, 'competitors.json'), 'utf8'),
+);
+const aircraftTypes: { id: string; seats: number }[] = JSON.parse(
+  readFileSync(join(contentDir, 'aircraft_types.json'), 'utf8'),
 );
 
 test('a crest is a pure function of the name', () => {
@@ -102,4 +106,54 @@ test('every navigation target has an icon', () => {
   for (const name of ['hub', 'network', 'fleet', 'market', 'finance'] as const) {
     assert.ok(name in icons, `no icon for ${name}`);
   }
+});
+
+test('every aircraft type in the catalogue is drawn', () => {
+  for (const type of aircraftTypes) {
+    assert.ok(DRAWN_TYPES.includes(type.id), `no drawing for ${type.id}`);
+  }
+});
+
+/* The point of the shared drawing box: the player should see the difference
+ * between a 70-seat regional jet and a 380-seat widebody before reading the
+ * price column. That only holds if length tracks capacity. */
+test('the drawings scale with capacity', () => {
+  const bySeats = [...aircraftTypes].sort((a, b) => a.seats - b.seats);
+  for (let i = 1; i < bySeats.length; i++) {
+    assert.ok(
+      lengthOf(bySeats[i].id) > lengthOf(bySeats[i - 1].id),
+      `${bySeats[i].id} (${bySeats[i].seats} seats) is not longer than ${bySeats[i - 1].id}`,
+    );
+  }
+});
+
+test('every drawing stays inside the shared box', () => {
+  for (const type of aircraftTypes) {
+    const [x, y, w, h] = drawingFor(type.id, type.seats).bounds.split(' ').map(Number);
+    assert.ok(x >= -2, `${type.id} runs off the left of the box`);
+    assert.ok(y >= -2, `${type.id} runs off the top of the box`);
+    assert.ok(x + w <= BOX.width + 2, `${type.id} runs off the right of the box`);
+    assert.ok(y + h <= BOX.height + 2, `${type.id} runs off the bottom of the box`);
+  }
+});
+
+test('every drawing draws every part', () => {
+  for (const type of aircraftTypes) {
+    const d = drawingFor(type.id, type.seats);
+    for (const part of ['fuselage', 'fin', 'stab', 'wing', 'cheatline', 'cockpit'] as const) {
+      assert.ok(d[part].length > 0, `${type.id}: ${part} is empty`);
+    }
+    assert.ok(d.engines.length > 0, `${type.id}: no engines`);
+    assert.ok(d.windows.length > 0, `${type.id}: no windows`);
+    assert.ok(d.aspect > 0, `${type.id}: bad aspect`);
+  }
+});
+
+test('an unknown type falls back on the nearest capacity', () => {
+  // A type added to content before it has a drawing must render as something,
+  // not as a hole in the table.
+  const small = drawingFor('not-a-type', 60);
+  const large = drawingFor('not-a-type', 400);
+  assert.ok(small.fuselage.length > 0);
+  assert.notEqual(small.fuselage, large.fuselage, 'the fallback ignores capacity');
 });
