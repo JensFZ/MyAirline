@@ -306,6 +306,11 @@ pub struct Competitor {
     /// Yesterday's traffic, for the market share the player sees.
     pub passengers_yesterday: u32,
     pub revenue_yesterday: Money,
+    /// Gates held, by airport - the same holding the player takes on, on the
+    /// same terms. Without this the player is the only airline that can
+    /// reserve capacity, which is not a challenge but a handicap on everyone
+    /// else; see `crate::slots`.
+    pub gates: BTreeMap<AirportId, u32>,
     /// A bankrupt airline keeps its name and its record but stops flying.
     pub bankrupt: bool,
 }

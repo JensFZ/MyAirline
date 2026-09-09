@@ -35,6 +35,34 @@ const MAX_ORIGINS: usize = 4;
 /// Cash a rival keeps back rather than spending on another route.
 const CASH_RESERVE: f64 = 8_000_000.0;
 
+/// How full an airport has to be before an airline will pay to reserve room at
+/// it.
+///
+/// Half, which is not scarcity - and that is the point. It is the last moment
+/// at which a whole holding can still be bought: an airline that waits for the
+/// apron to be genuinely tight finds there is nothing left to reserve, because
+/// what it wants to hold is exactly what everybody else has just taken. Tried
+/// at 0.85 first, where the rule did not fire once in ten years.
+const GATE_PRESSURE: f64 = 0.5;
+
+/// The most of its takings an airline will commit to standing rent.
+///
+/// Without it the rule is affordable-today and ruinous-thereafter: a lease is
+/// permanent, and the small regionals - the ones that make a market contested
+/// in the first place - would sign away a fifth of their turnover for room
+/// they had no traffic to fill. Baltic Wings went bankrupt twice over before
+/// this line existed.
+const GATE_SHARE_OF_REVENUE: f64 = 0.05;
+
+/// The share of its own movements an airline must have at an airport before it
+/// will pay to hold room there.
+///
+/// Reserving a spoke is the waste the first rule fell into: an airline that
+/// flies somewhere twice a day protects nothing worth the rent, and can move
+/// the service instead. A hub it cannot move is the only thing worth
+/// defending.
+const GATE_HUB_SHARE: f64 = 0.25;
+
 /// Fraction of an aircraft's price recovered when a rival drops a route.
 const CLOSURE_RECOVERY: f64 = 0.6;
 
@@ -303,6 +331,10 @@ pub fn settle_competitors(world: &mut World, content: &Content) {
         // paying salaries - which is not a challenge, it is a handicap.
         costs += crate::staff::competitor_payroll(airline, content);
 
+        // And their gate leases, owed on the same terms: the room is held
+        // whether it was used today or not.
+        costs += crate::slots::gate_cost_of(&airline.gates, content);
+
         // Debt is serviced out of the same day's takings.
         let servicing = crate::credit::service(&mut airline.loans);
         airline.passengers_yesterday = passengers;
@@ -325,6 +357,10 @@ pub fn settle_competitors(world: &mut World, content: &Content) {
             airline.routes.clear();
             // The lender writes it off with the airline.
             airline.loans.clear();
+            // And the airport takes the gates back. Room held by an airline
+            // that has stopped flying would otherwise be reserved against
+            // everybody for the rest of the campaign.
+            airline.gates.clear();
         }
     }
 }
@@ -365,6 +401,7 @@ pub fn review_competitors(world: &mut World, content: &Content) {
 
         let decisions = sim_ai::decide(situation, &reports, &options, &reference);
         apply_decisions(world, content, index, &decisions, &plans, day);
+        review_gates(world, content, index);
 
         // The review window closes here, whatever happened.
         for route in world.competitors[index].routes.iter_mut() {
@@ -373,6 +410,109 @@ pub fn review_competitors(world: &mut World, content: &Content) {
             route.window_seats = 0;
         }
     }
+}
+
+/// Whether this airline takes on or gives up gates today.
+///
+/// Two things make this harder than it looks, and both are properties of the
+/// mechanic rather than of the airline. A reservation is a total, not an
+/// increment: it only keeps anybody out to the extent that it exceeds what the
+/// airline is already flying, so at an airport it fills, an airline has to
+/// reserve its whole position before it protects a single extra movement. And
+/// half a position protects nothing at all - the money is spent and the room
+/// is still on offer.
+///
+/// So the rule is all or nothing. Where an airport is filling up and the
+/// airline has a hub there, it takes the whole holding at once or leaves it
+/// alone; and it stops at one round trip of headroom, because reserving room
+/// it has no plan for is rent paid to deny a market it was not going to
+/// serve.
+fn review_gates(world: &mut World, content: &Content, index: usize) {
+    use crate::slots::Holder;
+    let holder = Holder::Rival(index);
+    let per_gate = content.economy.gates.movements_per_gate.max(1);
+
+    // Give back room the airline no longer has a reason for. A lease runs
+    // whether or not it is still wanted, so this is the counterpart of the
+    // player's release button rather than a discount - and it catches the case
+    // an airport-by-airport rule misses on its own: a holding that was a hub
+    // when it was bought and is a spoke now, because the network grew
+    // elsewhere.
+    //
+    // Released at half the share it is bought at, so an airline sitting on the
+    // line does not buy and sell the same gates every week, paying the setup
+    // each time.
+    let usage_now = crate::slots::usage_of(world, holder);
+    let flown: u32 = usage_now.values().sum();
+    let held: Vec<AirportId> = world.competitors[index].gates.keys().copied().collect();
+    for airport in held {
+        let here = usage_now.get(&airport).copied().unwrap_or(0);
+        if flown == 0 || (here as f64 / flown as f64) < GATE_HUB_SHARE / 2.0 {
+            world.competitors[index].gates.remove(&airport);
+        }
+    }
+
+    // The busiest airport this airline uses that is running short of room -
+    // and only if it is genuinely a hub of its network.
+    let usage = usage_now;
+    let total = flown;
+    let mut candidates: Vec<(AirportId, u32)> = usage
+        .iter()
+        .map(|(airport, used)| (*airport, *used))
+        .filter(|(_, used)| total > 0 && *used as f64 / total as f64 >= GATE_HUB_SHARE)
+        .filter(|(airport, _)| {
+            let capacity = crate::slots::capacity(content, *airport);
+            if capacity == 0 {
+                return false;
+            }
+            let free = crate::slots::free_for(world, content, holder, *airport);
+            (capacity - free.min(capacity)) as f64 / capacity as f64 >= GATE_PRESSURE
+        })
+        .collect();
+    // Busiest first, and by code on a tie so the choice cannot depend on map
+    // iteration order.
+    candidates.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.as_str().cmp(b.0.as_str())));
+
+    let Some((airport, used)) = candidates.first().copied() else {
+        return;
+    };
+    let Some(def) = content.airport(airport.as_str()) else {
+        return;
+    };
+
+    // The whole position plus one round trip of headroom, in whole gates.
+    let want = (used + per_gate).div_ceil(per_gate);
+    let have = crate::slots::gates_of(world, holder, airport);
+    if have >= want {
+        return;
+    }
+    let more = want - have;
+    if crate::slots::leasable_gates(world, content, holder, airport) < more {
+        // Not enough spare room to complete the holding, and an incomplete one
+        // is money for nothing. Wait rather than buy half of it.
+        return;
+    }
+
+    let setup = Money::from_f64(content.economy.gates.setup_cost(def.catchment) * more as f64);
+    // Paid for out of the same spare cash a new route comes from, and only if
+    // a year of the lease is covered too. A gate that bankrupts the airline
+    // holding it protects nothing.
+    let year =
+        Money::from_f64(content.economy.gates.daily_lease(def.catchment) * want as f64 * 365.0);
+    let spare = world.competitors[index].cash - Money::from_f64(CASH_RESERVE);
+    if setup + year > spare {
+        return;
+    }
+    // And it has to stay affordable after today. Rent is owed for as long as
+    // the holding lasts, so what matters is not the balance but the share of
+    // the day's takings it would swallow.
+    let daily = crate::slots::gate_cost_of(&world.competitors[index].gates, content)
+        + Money::from_f64(content.economy.gates.daily_lease(def.catchment) * more as f64);
+    if daily.units() > world.competitors[index].revenue_yesterday.units() * GATE_SHARE_OF_REVENUE {
+        return;
+    }
+    world.competitors[index].cash -= setup;
+    world.competitors[index].gates.insert(airport, want);
 }
 
 /// How each held route looks at review time, including what it would score if
@@ -636,8 +776,14 @@ fn market_options(
                 // plans a schedule an airport has no room for would have it
                 // refused later and never learn why - the candidate has to be
                 // scored on the frequency it can really fly.
-                let frequency =
-                    crate::slots::frequency_that_fits(world, content, from_id, to, frequency);
+                let frequency = crate::slots::frequency_that_fits(
+                    world,
+                    content,
+                    crate::slots::Holder::Rival(index),
+                    from_id,
+                    to,
+                    frequency,
+                );
                 // A sector too long for even one round trip a day would need a
                 // second aircraft, and a pair whose airports are full is not a
                 // candidate at all. Either way, pass.
@@ -930,6 +1076,7 @@ pub fn seed_competitors(content: &Content) -> Vec<Competitor> {
                 routes: Vec::new(),
                 passengers_yesterday: 0,
                 revenue_yesterday: Money::ZERO,
+                gates: std::collections::BTreeMap::new(),
                 bankrupt: false,
             })
         })
@@ -1059,10 +1206,103 @@ mod tests {
         let mut sim = campaign();
         // Far enough under that no plausible day of trading climbs back out.
         sim.world_mut().competitors[0].cash = Money::from_units(-500_000_000);
+        sim.world_mut().competitors[0]
+            .gates
+            .insert(AirportId::new("EDDH"), 2);
         sim.apply(Command::SkipDay);
         let rival = &sim.world().competitors[0];
         assert!(rival.bankrupt);
         assert!(rival.routes.is_empty(), "a bankrupt airline stops flying");
+        assert!(
+            rival.gates.is_empty(),
+            "and the airport takes its room back, or it stays reserved against              everybody for the rest of the campaign"
+        );
+    }
+
+    /// The asymmetry this closes: for two systems the player was the only
+    /// airline that could reserve capacity.
+    #[test]
+    fn rivals_take_on_gates_of_their_own() {
+        let mut sim = campaign();
+        for _ in 0..(4 * 365) {
+            sim.apply(Command::SkipDay);
+        }
+        let holders: Vec<&crate::world::Competitor> = sim
+            .world()
+            .competitors
+            .iter()
+            .filter(|airline| !airline.gates.is_empty())
+            .collect();
+        assert!(
+            !holders.is_empty(),
+            "no rival reserved room anywhere in four years"
+        );
+        // And only where it matters. A holding at an airport an airline barely
+        // uses is rent paid to deny a market it was not going to serve, which
+        // is the mistake the first version of the rule made everywhere.
+        for airline in holders {
+            let usage = crate::slots::usage_of(
+                sim.world(),
+                crate::slots::Holder::Rival(
+                    sim.world()
+                        .competitors
+                        .iter()
+                        .position(|other| other.name == airline.name)
+                        .expect("the airline is in the list"),
+                ),
+            );
+            let total: u32 = usage.values().sum();
+            for airport in airline.gates.keys() {
+                let here = usage.get(airport).copied().unwrap_or(0);
+                assert!(
+                    total > 0 && here as f64 / total as f64 >= GATE_HUB_SHARE / 2.0,
+                    "{} holds gates at {airport}, where it flies {here} of {total} movements",
+                    airline.name
+                );
+            }
+        }
+    }
+
+    /// A lease is owed until it is given back, so an airline that stops flying
+    /// somewhere has to stop paying for it.
+    #[test]
+    fn a_rival_gives_back_gates_where_it_no_longer_flies() {
+        let mut sim = campaign();
+        let ghost = AirportId::new("KORD");
+        sim.world_mut().competitors[0].gates.insert(ghost, 3);
+        // Long enough for the airline to reach its own review day.
+        for _ in 0..(REVIEW_INTERVAL_DAYS + 1) {
+            sim.apply(Command::SkipDay);
+        }
+        assert!(
+            !sim.world().competitors[0].gates.contains_key(&ghost),
+            "room at an airport it does not serve should have been handed back"
+        );
+    }
+
+    #[test]
+    fn a_rival_pays_for_the_gates_it_holds() {
+        let mut sim = campaign();
+        sim.world_mut().competitors[0]
+            .gates
+            .insert(AirportId::new("EDDH"), 2);
+        let with_gates = sim.world().competitors[0].cash;
+        sim.apply(Command::SkipDay);
+        let after = sim.world().competitors[0].cash;
+
+        let mut without = campaign();
+        let before = without.world().competitors[0].cash;
+        without.apply(Command::SkipDay);
+        let plain = without.world().competitors[0].cash;
+
+        let lease =
+            crate::slots::gate_cost_of(&sim.world().competitors[0].gates.clone(), sim.content());
+        assert!(lease > Money::ZERO, "two gates are not free");
+        assert_eq!(
+            (with_gates - after) - (before - plain),
+            lease,
+            "the rival should be charged exactly the lease, on the same terms as the player"
+        );
     }
 
     /// Short routes have to be able to win the ranking against long ones.

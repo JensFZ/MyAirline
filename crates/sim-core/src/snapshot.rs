@@ -82,6 +82,10 @@ pub struct AirportSlotView {
     /// Gates the player holds here, and the movements they reserve.
     pub gates: u32,
     pub reserved: u32,
+    /// Movements the other airlines hold and are not yet flying. Room that is
+    /// neither in use nor on offer - the player is told which, because "no
+    /// space" and "somebody got there first" are different answers.
+    pub reserved_by_rivals: u32,
     /// Gates still on offer. Zero once the airport is spoken for - a gate
     /// cannot be leased out from under an airline that is already flying.
     pub leasable: u32,
@@ -321,8 +325,24 @@ impl Snapshot {
                             used: used.get(&id).copied().unwrap_or(0),
                             mine: mine.get(&id).copied().unwrap_or(0),
                             gates: world.airline.gates.get(&id).copied().unwrap_or(0),
-                            reserved: crate::slots::leased(world, content, id),
-                            leasable: crate::slots::leasable_gates(world, content, id),
+                            reserved: crate::slots::reserved(
+                                world,
+                                content,
+                                crate::slots::Holder::Player,
+                                id,
+                            ),
+                            reserved_by_rivals: crate::slots::reserved_by_others(
+                                world,
+                                content,
+                                crate::slots::Holder::Player,
+                                id,
+                            ),
+                            leasable: crate::slots::leasable_gates(
+                                world,
+                                content,
+                                crate::slots::Holder::Player,
+                                id,
+                            ),
                             gate_setup_cost: content.economy.gates.setup_cost(airport.catchment),
                             gate_daily_cost: content.economy.gates.daily_lease(airport.catchment),
                             hangar_bays: crate::hangars::bays(world, id),

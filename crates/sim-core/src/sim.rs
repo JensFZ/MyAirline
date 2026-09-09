@@ -392,7 +392,12 @@ impl Sim {
         let id = AirportId::new(&def.code);
         let code = def.code.clone();
 
-        let available = crate::slots::leasable_gates(&self.world, &self.content, id);
+        let available = crate::slots::leasable_gates(
+            &self.world,
+            &self.content,
+            crate::slots::Holder::Player,
+            id,
+        );
         if count > available {
             return Err(Rejection::NoGatesAvailable {
                 airport: code,

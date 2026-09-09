@@ -488,9 +488,9 @@ M2 is complete: hub, network, fleet, aircraft market, finance, the live map,
 and saves that survive closing the game.
 
 Not yet built: marketing, suppliers and the fuel market, the charter market
-and events. Rivals neither lease gates nor build hangars — only the player can
-reserve capacity or bring maintenance in-house, which is a real asymmetry and
-the first thing to fix if either turns out to matter.
+and events. Rivals lease gates on the same terms the player does; they still do
+not build hangars, and the reason is measured rather than assumed — see
+*Hangars for rivals: what stopped it* below.
 
 **M4 is met.** Rivals enter the player's markets and hold ground there — in the
 reference ten-year run the player shares one of its own pairs with a competitor
@@ -643,6 +643,101 @@ invents no capacity, that using reserved room does not take a second bite, that
 a full airport offers none, and that giving one back stops the lease without
 refunding the setup. The reference player never congests its own hub, so there
 is nothing to measure there and the README does not pretend otherwise.
+
+### The rivals hold gates too
+
+For one release the player was the only airline that could reserve capacity.
+That is not a challenge, it is a handicap on everybody else, and it made the
+one genuinely competitive lever in the game a private one.
+
+Every capacity question now asks **who wants to know**. Room an airline has
+reserved is room it can still use; the same reservation is room nobody else can
+touch. While only the player could hold gates the two readings were the same
+and the distinction could stay implicit — `slots::Holder` makes it explicit,
+and one function replaced the two that used to answer for "the player" and "the
+rivals" separately.
+
+Two things about the mechanic only became clear once an airline other than the
+player had to act on it, and both were wrong in the shipped version:
+
+**A reservation is a total, not an increment.** It only keeps anybody out to
+the extent that it exceeds what the holder already flies. A player holding one
+gate at a hub it fills is paying for nothing — and the screen said `1 · 6`,
+which looks exactly like a holding that works. It now says `1 · +0`, and the
+tooltip says why.
+
+**An incumbent could not reserve its own hub.** The room an airline is flying
+was counted as blocking its own holding, so an airline that already filled half
+its base could never buy the headroom on top of it. The only airlines able to
+protect a hub were the ones that had not built one yet. Fixed: a holding covers
+what the airline flies plus what nobody else has claimed.
+
+The rule the rivals follow is the one a player works out. At an airport that is
+filling up (half taken) and is genuinely a hub of the network (a quarter of the
+airline's own movements), take the whole position plus one round trip of
+headroom — or none of it, because half a position protects nothing. Give it
+back when the airport stops being a hub, at half the share it was bought at, so
+an airline on the line does not buy and sell the same gates every week. And
+never commit more than 5 % of turnover to standing rent.
+
+Every clause there is a measurement, not a preference. The first attempt used a
+0.7 threshold and no hub test: rivals bought gates across the map, eleven of
+Danube Air's twelve Vienna gates reserved room its own aircraft were standing
+on, and Baltic Wings went bankrupt paying for it. Raising the bar to 0.85
+turned the rule off completely — by the time an airport is that full there is
+nothing left to reserve.
+
+| | Pairs flown | Flown by more than one airline | Services facing a competitor | Rivals trading |
+|---|---:|---:|---:|---:|
+| Before | 113 | 13 | 26 of 126 | 8 of 8 |
+| Rivals hold gates | 124 | 13 | 26 of 137 | 8 of 8 |
+
+Eleven more city pairs served, nobody bankrupt, and the Hamburg incumbent turns
+from a one-route rump into an airline that defends Hamburg.
+
+**On "days the player faced a rival":** it went from 747 to 1365, and that
+number should be read with care. The scripted player flies two pairs, so the
+figure is close to a coin toss on whether one particular airline happened to
+open one of them; across the rule variants above it swung between 145 and 1540
+without anything touching the player. The four columns in the table are there
+because they do not do that. The player's own ten-year figures are identical to
+the digit in every variant — on a capacity-constrained pair a rival takes
+demand the player could never have carried, which is the same finding the
+payroll work ran into.
+
+### Hangars for rivals: what stopped it
+
+The other half of the asymmetry is still open, and not for want of trying. A
+rival has no airframes and no shop visits: its maintenance is a standing daily
+rate and nothing else, so a hangar has nothing to make cheaper. Giving rivals a
+base means first charging them for wear, which is the deeper asymmetry — **the
+player pays for wear and the rivals do not**.
+
+That change was built and measured. It works: `sim_ops::wear_cost` prices a leg
+of wear from the same function that prices the player's shop visit, rivals
+build bases where the sum pays for itself, and the Hamburg incumbent — which
+the wear charge otherwise bankrupts — survives by building one.
+
+It was reverted, because of what it does to the ranking rivals plan by. Wear is
+cycle-dominated (0.09 of condition per landing against 0.00002 per kilometre),
+so charging it hurts short routes far more than long ones:
+
+| Best candidate score | <700 km | 700–1500 | 1500–3000 | 3000–6000 |
+|---|---:|---:|---:|---:|
+| Before | 1.58 | 3.06 | 2.65 | 3.03 |
+| Rivals pay for wear | 1.29 | 2.72 | 2.36 | 2.79 |
+
+`the_candidate_ranking_does_not_favour_distance` exists to stop every airline
+flying nothing but long-haul, and asks that the best short route stay within a
+factor of two of the best long one. That ratio was already 1.94 — the design
+was sitting on the line — and the wear charge pushes it to 2.15.
+
+So the prerequisite is not the hangar. It is that short-haul cannot currently
+carry another cycle cost, and airport charges already take about half of what a
+short regional route earns. Rebalancing that means the wear curve or the fare
+curve, both of which are the player's economy too, and both of which need their
+own measurement. Loosening the guard to fit the change would have been the one
+thing not to do.
 
 ### Hangars: maintenance the airline does itself
 

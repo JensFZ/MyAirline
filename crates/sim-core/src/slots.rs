@@ -14,12 +14,30 @@
 //! arrival - and every airline draws on the same pool. Nothing is stored:
 //! usage is counted from the active network each time it is asked for, the
 //! same way the roster is.
+//!
+//! Every question here is asked *by somebody*. Room an airline has reserved
+//! for itself is room it can still use; the same reservation is room nobody
+//! else can touch. That is why the functions take a [`Holder`] rather than
+//! quietly meaning "the player" - when only the player could hold gates, the
+//! two readings were the same and the distinction could be left implicit.
 
 use std::collections::BTreeMap;
 
 use crate::ids::AirportId;
+use crate::money::Money;
 use crate::world::World;
 use sim_content::Content;
+
+/// Who is asking.
+///
+/// A rival is addressed by its index in `world.competitors`, which is stable
+/// for the life of a campaign: airlines are never removed, only marked
+/// bankrupt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Holder {
+    Player,
+    Rival(usize),
+}
 
 /// Movements a route consumes at each of its two airports.
 ///
@@ -58,45 +76,121 @@ pub fn usage(world: &World) -> BTreeMap<AirportId, u32> {
     used
 }
 
-/// Movements the rivals are using at every airport.
-pub fn rival_usage(world: &World) -> BTreeMap<AirportId, u32> {
+/// Movements one airline's own routes use at every airport.
+pub fn usage_of(world: &World, holder: Holder) -> BTreeMap<AirportId, u32> {
     let mut used: BTreeMap<AirportId, u32> = BTreeMap::new();
-    for airline in &world.competitors {
-        if airline.bankrupt {
-            continue;
+    let mut add = |airport: AirportId, count: u32| {
+        *used.entry(airport).or_insert(0) += count;
+    };
+    match holder {
+        Holder::Player => {
+            for (_, route) in world.routes.iter() {
+                if route.active {
+                    let count = movements(route.daily_frequency);
+                    add(route.origin, count);
+                    add(route.destination, count);
+                }
+            }
         }
-        for route in &airline.routes {
-            let count = movements(route.daily_frequency);
-            *used.entry(route.origin).or_insert(0) += count;
-            *used.entry(route.destination).or_insert(0) += count;
+        Holder::Rival(index) => {
+            if let Some(airline) = world.competitors.get(index) {
+                if !airline.bankrupt {
+                    for route in &airline.routes {
+                        let count = movements(route.daily_frequency);
+                        add(route.origin, count);
+                        add(route.destination, count);
+                    }
+                }
+            }
         }
     }
     used
-}
-
-/// Movements the player has reserved at an airport by holding gates.
-pub fn leased(world: &World, content: &Content, airport: AirportId) -> u32 {
-    world
-        .airline
-        .gates
-        .get(&airport)
-        .copied()
-        .unwrap_or(0)
-        .saturating_mul(content.economy.gates.movements_per_gate)
 }
 
 /// Movements the player's own routes use at every airport.
 pub fn player_usage(world: &World) -> BTreeMap<AirportId, u32> {
-    let mut used: BTreeMap<AirportId, u32> = BTreeMap::new();
-    for (_, route) in world.routes.iter() {
-        if !route.active {
-            continue;
+    usage_of(world, Holder::Player)
+}
+
+/// One airline's movements at a single airport.
+pub fn used_at(world: &World, holder: Holder, airport: AirportId) -> u32 {
+    let mut used = 0;
+    let mut count = |origin: AirportId, destination: AirportId, frequency: u32| {
+        if origin == airport || destination == airport {
+            used += movements(frequency);
         }
-        let count = movements(route.daily_frequency);
-        *used.entry(route.origin).or_insert(0) += count;
-        *used.entry(route.destination).or_insert(0) += count;
+    };
+    match holder {
+        Holder::Player => {
+            for (_, route) in world.routes.iter() {
+                if route.active {
+                    count(route.origin, route.destination, route.daily_frequency);
+                }
+            }
+        }
+        Holder::Rival(index) => {
+            if let Some(airline) = world.competitors.get(index) {
+                if !airline.bankrupt {
+                    for route in &airline.routes {
+                        count(route.origin, route.destination, route.daily_frequency);
+                    }
+                }
+            }
+        }
     }
     used
+}
+
+/// The gates an airline holds at an airport.
+pub fn gates_of(world: &World, holder: Holder, airport: AirportId) -> u32 {
+    let gates = match holder {
+        Holder::Player => &world.airline.gates,
+        Holder::Rival(index) => match world.competitors.get(index) {
+            Some(airline) if !airline.bankrupt => &airline.gates,
+            _ => return 0,
+        },
+    };
+    gates.get(&airport).copied().unwrap_or(0)
+}
+
+/// Movements an airline has reserved at an airport by holding gates.
+pub fn reserved(world: &World, content: &Content, holder: Holder, airport: AirportId) -> u32 {
+    gates_of(world, holder, airport).saturating_mul(content.economy.gates.movements_per_gate)
+}
+
+/// The part of an airline's reservation that is not yet flown - the only part
+/// that takes anything away from anybody else.
+fn unused_reservation(world: &World, content: &Content, holder: Holder, airport: AirportId) -> u32 {
+    let reserved = reserved(world, content, holder, airport);
+    if reserved == 0 {
+        // The common case by far, and worth the early exit: it saves walking
+        // an airline's whole network to find out it reserved nothing.
+        return 0;
+    }
+    reserved.saturating_sub(used_at(world, holder, airport))
+}
+
+/// Everyone else's standing reservations, which are not on offer to `holder`.
+///
+/// Public because a player looking at an airport that offers nothing deserves
+/// to see why: room a rival has reserved is a different answer from room a
+/// rival is already flying.
+pub fn reserved_by_others(
+    world: &World,
+    content: &Content,
+    holder: Holder,
+    airport: AirportId,
+) -> u32 {
+    let mut blocked = 0;
+    if holder != Holder::Player {
+        blocked += unused_reservation(world, content, Holder::Player, airport);
+    }
+    for index in 0..world.competitors.len() {
+        if holder != Holder::Rival(index) {
+            blocked += unused_reservation(world, content, Holder::Rival(index), airport);
+        }
+    }
+    blocked
 }
 
 /// Capacity at one airport. Zero for an airport that is not in the catalogue,
@@ -108,49 +202,54 @@ pub fn capacity(content: &Content, airport: AirportId) -> u32 {
         .unwrap_or(0)
 }
 
-/// Movements still free at one airport, for the player.
+/// Movements still free at one airport, as seen by one airline.
 ///
-/// The player competes for everything the rivals have not taken - including
-/// the movements it has reserved for itself, which is the point of reserving
-/// them.
-pub fn free(world: &World, content: &Content, airport: AirportId) -> u32 {
+/// Everything everyone is flying is gone, and so is every reservation but this
+/// airline's own. A gate creates no capacity - nobody builds a runway by
+/// leasing a stand - it keeps capacity the airport already has from being
+/// taken first, which is exactly what a slot holding does.
+pub fn free_for(world: &World, content: &Content, holder: Holder, airport: AirportId) -> u32 {
     let used = usage(world).get(&airport).copied().unwrap_or(0);
-    capacity(content, airport).saturating_sub(used)
-}
-
-/// Movements still free at one airport, for a rival.
-///
-/// Anything the player holds a gate for is not on offer. A gate creates no
-/// capacity - nobody builds a runway by leasing a stand - it keeps capacity
-/// the airport already has from being taken first, which is exactly what a
-/// slot holding does.
-pub fn free_for_rivals(world: &World, content: &Content, airport: AirportId) -> u32 {
-    let used = rival_usage(world).get(&airport).copied().unwrap_or(0);
-    let mine = player_usage(world).get(&airport).copied().unwrap_or(0);
-    // The player's own movements count against the airport too; its gates only
-    // protect what it has not already spent.
-    let reserved = leased(world, content, airport).saturating_sub(mine);
     capacity(content, airport)
         .saturating_sub(used)
-        .saturating_sub(mine)
-        .saturating_sub(reserved)
+        .saturating_sub(reserved_by_others(world, content, holder, airport))
 }
 
-/// Gates the player could still take on at an airport.
+/// Movements still free at one airport, for the player.
+pub fn free(world: &World, content: &Content, airport: AirportId) -> u32 {
+    free_for(world, content, Holder::Player, airport)
+}
+
+/// Gates this airline could still take on at an airport.
 ///
-/// Only out of what is genuinely spare: a gate cannot be leased out from under
-/// an airline that is already flying, so at a full airport the answer is none.
-/// That is the honest limit of this lever - it rewards securing room before it
-/// runs out, and does nothing once it has.
-pub fn leasable_gates(world: &World, content: &Content, airport: AirportId) -> u32 {
+/// A holding covers everything the airline has at the airport, the movements
+/// it is already flying included - a reservation is a total, not an increment,
+/// so room it occupies is room it may also hold. What it cannot have is what
+/// somebody else is flying or holding.
+///
+/// Getting this wrong made the mechanic unusable for exactly the airlines it
+/// was meant for: an incumbent that already filled half its hub was told it
+/// could not reserve that half, so it could never buy the headroom on top of
+/// it, and the only airlines able to protect a hub were the ones that had not
+/// built one yet.
+pub fn leasable_gates(world: &World, content: &Content, holder: Holder, airport: AirportId) -> u32 {
     let per_gate = content.economy.gates.movements_per_gate.max(1);
-    let rivals = rival_usage(world).get(&airport).copied().unwrap_or(0);
-    let mine = player_usage(world).get(&airport).copied().unwrap_or(0);
-    let held = leased(world, content, airport);
-    let spare = capacity(content, airport)
-        .saturating_sub(rivals)
-        .saturating_sub(mine.max(held));
-    spare / per_gate
+    // Everyone else takes up whichever is larger, what they fly or what they
+    // hold.
+    let mut taken = 0u32;
+    let mut claim = |other: Holder| {
+        if other != holder {
+            taken = taken.saturating_add(
+                used_at(world, other, airport).max(reserved(world, content, other, airport)),
+            );
+        }
+    };
+    claim(Holder::Player);
+    for index in 0..world.competitors.len() {
+        claim(Holder::Rival(index));
+    }
+    let ceiling = capacity(content, airport).saturating_sub(taken) / per_gate;
+    ceiling.saturating_sub(gates_of(world, holder, airport))
 }
 
 /// The airport that would run out first, if a route of `frequency` were added
@@ -167,22 +266,24 @@ pub fn blocking_airport(
     frequency: u32,
     exclude: Option<crate::ids::RouteId>,
 ) -> Option<(AirportId, u32, u32)> {
-    let mut used = usage(world);
-    if let Some(id) = exclude {
-        if let Some(route) = world.routes.get(id) {
-            if route.active {
-                let count = movements(route.daily_frequency);
-                for airport in [route.origin, route.destination] {
-                    let entry = used.entry(airport).or_insert(0);
-                    *entry = entry.saturating_sub(count);
-                }
-            }
+    let excluded = |airport: AirportId| -> u32 {
+        let Some(id) = exclude else { return 0 };
+        let Some(route) = world.routes.get(id) else {
+            return 0;
+        };
+        if route.active && (route.origin == airport || route.destination == airport) {
+            movements(route.daily_frequency)
+        } else {
+            0
         }
-    }
+    };
 
     let needed = movements(frequency);
     for airport in [origin, destination] {
-        let free = capacity(content, airport).saturating_sub(used.get(&airport).copied().unwrap_or(0));
+        // The player's own gates count in its favour here, which is the whole
+        // point of holding them: the room they reserve is room the player can
+        // still open a route into.
+        let free = free_for(world, content, Holder::Player, airport) + excluded(airport);
         if needed > free {
             return Some((airport, needed, free));
         }
@@ -190,35 +291,42 @@ pub fn blocking_airport(
     None
 }
 
-/// The highest frequency that fits at both ends.
+/// The highest frequency that fits at both ends, for this airline.
 ///
 /// Used by the rivals, which would otherwise plan a schedule the apron cannot
 /// take and quietly have it refused.
 pub fn frequency_that_fits(
     world: &World,
     content: &Content,
+    holder: Holder,
     origin: AirportId,
     destination: AirportId,
     wanted: u32,
 ) -> u32 {
     let room = [origin, destination]
         .iter()
-        .map(|airport| free_for_rivals(world, content, *airport))
+        .map(|airport| free_for(world, content, holder, *airport))
         .min()
         .unwrap_or(0);
     wanted.min(room / 2)
 }
 
-/// What holding the current gates costs for a day.
-pub fn daily_gate_cost(world: &World, content: &Content) -> crate::money::Money {
+/// What one set of gate holdings costs for a day. Shared by the player and the
+/// rivals so the two cannot drift.
+pub fn gate_cost_of(gates: &BTreeMap<AirportId, u32>, content: &Content) -> Money {
     let params = &content.economy.gates;
     let mut total = 0.0;
-    for (airport, count) in &world.airline.gates {
+    for (airport, count) in gates {
         if let Some(def) = content.airport(airport.as_str()) {
             total += params.daily_lease(def.catchment) * *count as f64;
         }
     }
-    crate::money::Money::from_f64(total)
+    Money::from_f64(total)
+}
+
+/// What holding the player's current gates costs for a day.
+pub fn daily_gate_cost(world: &World, content: &Content) -> Money {
+    gate_cost_of(&world.airline.gates, content)
 }
 
 #[cfg(test)]
@@ -395,7 +503,7 @@ mod tests {
         let mut sim = campaign();
         let eddf = AirportId::new("EDDF");
         let total = capacity(sim.content(), eddf);
-        let rivals_before = free_for_rivals(sim.world(), sim.content(), eddf);
+        let rivals_before = free_for(sim.world(), sim.content(), Holder::Rival(0), eddf);
 
         sim.apply(Command::LeaseGates {
             airport: "EDDF".into(),
@@ -404,9 +512,12 @@ mod tests {
         assert_eq!(sim.world().airline.gates.get(&eddf), Some(&3));
 
         let per_gate = sim.content().economy.gates.movements_per_gate;
-        assert_eq!(leased(sim.world(), sim.content(), eddf), 3 * per_gate);
         assert_eq!(
-            free_for_rivals(sim.world(), sim.content(), eddf),
+            reserved(sim.world(), sim.content(), Holder::Player, eddf),
+            3 * per_gate
+        );
+        assert_eq!(
+            free_for(sim.world(), sim.content(), Holder::Rival(0), eddf),
             rivals_before - 3 * per_gate,
             "the rivals should lose exactly what was reserved"
         );
@@ -469,7 +580,10 @@ mod tests {
         leave_room_for_one_round_trip(&mut sim);
         let eddh = AirportId::new("EDDH");
         // Two movements free is not a gate's worth.
-        assert_eq!(leasable_gates(sim.world(), sim.content(), eddh), 0);
+        assert_eq!(
+            leasable_gates(sim.world(), sim.content(), Holder::Player, eddh),
+            0
+        );
 
         let refused = sim.apply(Command::LeaseGates {
             airport: "EDDH".into(),
@@ -514,7 +628,7 @@ mod tests {
             airport: "EDDF".into(),
             count: 2,
         });
-        let rivals_with_gates = free_for_rivals(sim.world(), sim.content(), eddf);
+        let rivals_with_gates = free_for(sim.world(), sim.content(), Holder::Rival(0), eddf);
 
         // Fly into exactly the room the gates reserve.
         let per_gate = sim.content().economy.gates.movements_per_gate;
@@ -525,9 +639,105 @@ mod tests {
             daily_frequency: per_gate,
         });
         assert_eq!(
-            free_for_rivals(sim.world(), sim.content(), eddf),
+            free_for(sim.world(), sim.content(), Holder::Rival(0), eddf),
             rivals_with_gates,
             "using reserved room must not take a second bite out of the rivals"
+        );
+    }
+
+    /// The mirror of the test above, and the reason this module now asks who
+    /// wants to know: what a rival reserves is gone for the player too.
+    #[test]
+    fn a_rivals_gate_takes_room_away_from_the_player() {
+        let mut sim = campaign();
+        let eddh = AirportId::new("EDDH");
+        let before = free(sim.world(), sim.content(), eddh);
+        let per_gate = sim.content().economy.gates.movements_per_gate;
+
+        // Two gates at Hamburg for an airline that flies nothing there, so the
+        // whole reservation is headroom rather than room it already occupies.
+        let rival = Holder::Rival(0);
+        assert_eq!(used_at(sim.world(), rival, eddh), 0, "fixture assumption");
+        sim.world_mut().competitors[0].gates.insert(eddh, 2);
+
+        assert_eq!(
+            free(sim.world(), sim.content(), eddh),
+            before - 2 * per_gate,
+            "the player should lose exactly what the rival reserved"
+        );
+        assert_eq!(
+            free_for(sim.world(), sim.content(), rival, eddh),
+            before,
+            "and the rival should keep the room it paid for"
+        );
+    }
+
+    /// The same rule that stops the player reserving twice, applied to a rival.
+    #[test]
+    fn a_rivals_reservation_it_is_already_flying_blocks_nobody() {
+        let mut sim = campaign();
+        let eddh = AirportId::new("EDDH");
+        let per_gate = sim.content().economy.gates.movements_per_gate;
+
+        sim.world_mut().competitors[0]
+            .routes
+            .push(crate::world::AiRoute {
+                origin: eddh,
+                destination: AirportId::new("LEMD"),
+                distance_km: 2000.0,
+                price: crate::money::Money::from_units(200),
+                type_id: "rj-70".into(),
+                seats: 70,
+                daily_frequency: per_gate / 2,
+                opened_day: 0,
+                pax_today: 0,
+                window_profit: crate::money::Money::ZERO,
+                window_passengers: 0,
+                window_seats: 0,
+            });
+        let with_route = free(sim.world(), sim.content(), eddh);
+
+        // One gate covers exactly the movements it just started flying.
+        sim.world_mut().competitors[0].gates.insert(eddh, 1);
+        assert_eq!(
+            free(sim.world(), sim.content(), eddh),
+            with_route,
+            "a reservation the holder is flying must not be charged to everyone twice"
+        );
+    }
+
+    /// A holding covers what the airline already flies, or an incumbent could
+    /// never buy headroom on top of its own position.
+    #[test]
+    fn the_room_an_airline_flies_is_room_it_may_also_hold() {
+        let mut sim = campaign();
+        let eddf = AirportId::new("EDDF");
+        let per_gate = sim.content().economy.gates.movements_per_gate;
+        let before = leasable_gates(sim.world(), sim.content(), Holder::Player, eddf);
+
+        sim.apply(Command::OpenRoute {
+            origin: "EDDF".into(),
+            destination: "EDDH".into(),
+            price: 120.0,
+            daily_frequency: per_gate,
+        });
+        assert_eq!(sim.snapshot().routes.len(), 1, "the route has to open");
+        assert_eq!(
+            leasable_gates(sim.world(), sim.content(), Holder::Player, eddf),
+            before,
+            "flying into an airport must not reduce what the airline may reserve there"
+        );
+    }
+
+    #[test]
+    fn an_airline_cannot_hold_what_another_is_flying() {
+        let mut sim = campaign();
+        leave_room_for_one_round_trip(&mut sim);
+        let eddh = AirportId::new("EDDH");
+        assert_eq!(
+            leasable_gates(sim.world(), sim.content(), Holder::Rival(1), eddh),
+            0,
+            "airline 0 filled the airport, so airline 1 has nothing to take"
         );
     }
 

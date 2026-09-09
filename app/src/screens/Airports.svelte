@@ -7,7 +7,8 @@
    * consequence — a refused route — without ever seeing the cause.
    *
    * A gate reserves movements the airport already has so a rival cannot take
-   * them first. It creates no capacity, and it cannot be leased out from under
+   * them first - and the rivals hold gates of their own, so the room on offer
+   * here is what nobody else has claimed. It creates no capacity, and it cannot be leased out from under
    * an airline that is already flying, so it only helps ahead of time. That is
    * the honest shape of the lever and the screen says so rather than implying
    * a full airport can be bought into.
@@ -22,6 +23,7 @@
   import DataTable, { type Column } from '../lib/design/DataTable.svelte';
   import MiniBar from '../lib/design/MiniBar.svelte';
   import StatChip from '../lib/design/StatChip.svelte';
+  import Tooltip from '../lib/design/Tooltip.svelte';
   import Icon from '../lib/art/Icon.svelte';
 
   interface Props {
@@ -46,6 +48,13 @@
       };
     }),
   );
+
+  /* What a holding actually keeps free. A reservation is a total, not an
+     addition: the part the airline is already flying was never available to
+     anyone else, so only what exceeds it protects anything. Worth showing,
+     because a lease that protects nothing looks exactly like one that does. */
+  const protectedAt = (row: { reserved: number; mine: number }) =>
+    Math.max(0, row.reserved - row.mine);
 
   const held = $derived(rows.filter((a) => a.gates > 0));
   const based = $derived(rows.filter((a) => a.hangarBays > 0));
@@ -75,7 +84,7 @@
     { key: 'airport', label: 'Flughafen', width: 'minmax(150px, 1.2fr)', priority: 'primary', compare: (a, b) => a.code.localeCompare(b.code) },
     { key: 'load', label: 'Auslastung', width: '180px', priority: 'primary', compare: (a, b) => a.load - b.load, tooltip: 'Bewegungen aller Airlines gegen die Kapazität des Flughafens. Ein Umlauf sind zwei Bewegungen an jedem Ende.' },
     { key: 'mine', label: 'davon du', width: '90px', align: 'right', priority: 'secondary', compare: (a, b) => a.mine - b.mine },
-    { key: 'gates', label: 'Gates', width: '180px', align: 'right', priority: 'secondary', compare: (a, b) => a.gates - b.gates, tooltip: 'Reservierte Bewegungen. Ein Gate schafft keine Kapazität, es hält vorhandene für dich frei.' },
+    { key: 'gates', label: 'Gates', width: '180px', align: 'right', priority: 'secondary', compare: (a, b) => a.gates - b.gates, tooltip: 'Gates und die Bewegungen, die sie dir zusätzlich freihalten. Ein Gate schafft keine Kapazität — und was du ohnehin fliegst, hält es für niemanden frei.' },
     { key: 'bays', label: 'Werft', width: '180px', align: 'right', priority: 'secondary', compare: (a, b) => a.hangarBays - b.hangarBays, tooltip: 'Eigene Wartungsplätze. Sie erlauben nichts Neues — sie machen dieselbe Wartung billiger und kürzer, und nur für Maschinen, die hier stehen.' },
     { key: 'cost', label: 'Kosten/Tag', width: '110px', align: 'right', priority: 'detail', compare: (a, b) => dailyCost(a) - dailyCost(b) },
   ];
@@ -115,13 +124,29 @@
           <span class="load">
             <MiniBar value={row.load} label={`${row.used}/${row.capacity}`} tone="neutral" />
             <StatChip value={`${Math.round(row.load * 100)}%`} score={row.load} invert />
+            {#if row.reservedByRivals > 0}
+              <Tooltip
+                text={`${row.reservedByRivals} Bewegungen sind von anderen Airlines reserviert. Sie fliegen dort noch nicht — aber die Plätze sind vergeben.`}
+              >
+                <span class="reserved">+{row.reservedByRivals}</span>
+              </Tooltip>
+            {/if}
           </span>
         {:else if column.key === 'mine'}
           <span class="num" class:dim={row.mine === 0}>{row.mine}</span>
         {:else if column.key === 'gates'}
           <span class="holding">
             {#if row.gates > 0}
-              <StatChip value={`${row.gates} · ${row.reserved}`} tone="good" />
+              <Tooltip
+                text={protectedAt(row) > 0
+                  ? `${row.gates} Gates reservieren ${row.reserved} Bewegungen; ${row.mine} davon fliegst du bereits, ${protectedAt(row)} bleiben für dich frei.`
+                  : `${row.gates} Gates reservieren ${row.reserved} Bewegungen — genau die, die du ohnehin fliegst. Sie halten niemanden ab, bis du mehr reservierst als du nutzt.`}
+              >
+                <StatChip
+                  value={`${row.gates} · +${protectedAt(row)}`}
+                  tone={protectedAt(row) > 0 ? 'good' : 'poor'}
+                />
+              </Tooltip>
             {:else}
               <span class="num dim">—</span>
             {/if}
@@ -187,7 +212,9 @@
     vollen Flughafen ist nichts mehr zu holen. Der Hebel wirkt vorher, nicht
     danach. Eine eigene Werft nimmt Maschinen, die hier stehen und unter 45 %
     Zustand gefallen sind, von selbst herein; ein belegter Platz steht der
-    nächsten Maschine nicht zur Verfügung.
+    nächsten Maschine nicht zur Verfügung. Die Konkurrenz mietet ebenfalls
+    Gates: <b>+N</b> in der Auslastung sind Bewegungen, die vergeben sind,
+    obwohl dort noch niemand fliegt.
   </p>
 </div>
 
@@ -240,6 +267,12 @@
 
   .dim {
     color: var(--fg-muted);
+  }
+
+  .reserved {
+    font-family: var(--font-num);
+    font-size: var(--text-xs);
+    color: var(--value-poor);
   }
 
   .holding {

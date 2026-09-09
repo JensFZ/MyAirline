@@ -22,6 +22,12 @@ mine: number,
  */
 gates: number, reserved: number, 
 /**
+ * Movements the other airlines hold and are not yet flying. Room that is
+ * neither in use nor on offer - the player is told which, because "no
+ * space" and "somebody got there first" are different answers.
+ */
+reservedByRivals: number, 
+/**
  * Gates still on offer. Zero once the airport is spoken for - a gate
  * cannot be leased out from under an airline that is already flying.
  */

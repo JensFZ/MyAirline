@@ -432,7 +432,7 @@ fn main() {
     // one of the three. Reading that off cash alone is guesswork, and
     // guessing about it has already cost one wrong diagnosis.
     println!(
-        "{:<20} {:<18} {:>12} {:>12} {:>10} {:>12} {:>7} {:>9} {:>6}",
+        "{:<20} {:<18} {:>12} {:>12} {:>10} {:>12} {:>7} {:>9} {:>6}  gates",
         "airline", "profile", "cash", "debt", "payroll", "headroom", "routes", "pax/day", "rep"
     );
     for airline in &sim.world().competitors {
@@ -457,6 +457,17 @@ fn main() {
             airline.reputation,
             if airline.bankrupt { "  BANKRUPT" } else { "" },
         );
+        // Which rooms a rival has paid to keep free. Without this the effect
+        // of the lever is invisible: a gate that is never taken and a gate
+        // that is taken everywhere produce the same table.
+        if !airline.gates.is_empty() {
+            let held: Vec<String> = airline
+                .gates
+                .iter()
+                .map(|(airport, count)| format!("{airport}x{count}"))
+                .collect();
+            println!("{:<20} gates: {}", "", held.join(" "));
+        }
     }
 
     // Which pairs the rivals actually chose, and where they meet the player.
@@ -518,6 +529,53 @@ fn main() {
         );
     }
 
+    // How competitive the market is as a whole.
+    //
+    // "Days the player faced a rival" is a knife-edge in this scenario: the
+    // scripted player flies two pairs, so the number is close to a coin toss
+    // on whether one particular airline happened to open one of them. It swung
+    // between 145 and 1540 across rule changes that never touched the player.
+    // These three do not: they count what every airline is doing.
+    {
+        use std::collections::BTreeMap;
+        let mut on_pair: BTreeMap<(String, String), u32> = BTreeMap::new();
+        let mut note = |a: &str, b: &str| {
+            let key = if a < b {
+                (a.to_string(), b.to_string())
+            } else {
+                (b.to_string(), a.to_string())
+            };
+            *on_pair.entry(key).or_insert(0) += 1;
+        };
+        for route in &sim.snapshot().routes {
+            note(&route.origin, &route.destination);
+        }
+        for airline in &sim.world().competitors {
+            for route in &airline.routes {
+                note(&route.origin.to_string(), &route.destination.to_string());
+            }
+        }
+        let pairs = on_pair.len();
+        let shared = on_pair.values().filter(|count| **count > 1).count();
+        let flown: usize = on_pair.values().map(|count| *count as usize).sum();
+        let facing: usize = on_pair
+            .values()
+            .filter(|c| **c > 1)
+            .map(|c| *c as usize)
+            .sum();
+        let alive = sim
+            .world()
+            .competitors
+            .iter()
+            .filter(|a| !a.bankrupt && !a.routes.is_empty())
+            .count();
+        println!();
+        println!(
+            "market: {pairs} pairs flown, {shared} of them by more than one airline; \
+             {facing} of {flown} services face a competitor; {alive} of {} rivals still trading",
+            sim.world().competitors.len()
+        );
+    }
     println!();
     println!("contested routes (marked *): {contested}");
     println!(
