@@ -33,6 +33,16 @@
     return route ? `${route.origin} – ${route.destination}` : '—';
   }
 
+  /* Whether the selected aircraft would be looked after in-house: it is
+     standing where the airline built bays and one of them is free. Worked out
+     here from the airport list rather than sent per aircraft - the snapshot
+     already carries every airport, and the answer is two subtractions. */
+  const inHouse = $derived.by(() => {
+    if (!selected) return false;
+    const airport = (snap?.airports ?? []).find((a) => a.code === selected.location);
+    return !!airport && airport.hangarBays > airport.baysInUse;
+  });
+
   const STATUS_LABELS: Record<string, string> = {
     idle: 'Am Boden',
     inFlight: 'Im Flug',
@@ -43,7 +53,8 @@
   /* Where the drawing starts warning rather than just fading. Well above the
    * 25 % floor at which the simulation refuses to let an aircraft depart, so
    * the badge is a prompt to act and not a report that it is already too
-   * late. */
+   * late. The same 45 % at which a base takes an aircraft in by itself, so the
+   * badge and the hangar agree about when something is due. */
   const WARN_CONDITION = 45;
 
   const columns: Column<AircraftView>[] = [
@@ -181,9 +192,12 @@
         <button
           class="action"
           disabled={selected.status !== 'idle'}
+          title={inHouse
+            ? 'Eigene Werft am Standort: billiger und schneller als eingekauft.'
+            : 'Wird eingekauft — am Standort steht kein freier eigener Wartungsplatz.'}
           onclick={() => game.send({ kind: 'sendToMaintenance', aircraftId: selected.id })}
         >
-          In die Wartung
+          In die Wartung{inHouse ? ' (eigene Werft)' : ''}
         </button>
         <button
           class="action danger"

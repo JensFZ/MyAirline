@@ -12,6 +12,7 @@ pub mod command;
 pub mod credit;
 pub mod event;
 pub mod finance;
+pub mod hangars;
 pub mod ids;
 pub mod market;
 pub mod money;
@@ -20,8 +21,8 @@ pub mod save;
 pub mod sim;
 pub mod slot;
 pub mod slots;
-pub mod staff;
 pub mod snapshot;
+pub mod staff;
 pub mod time;
 pub mod world;
 

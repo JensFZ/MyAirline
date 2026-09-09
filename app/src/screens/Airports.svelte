@@ -11,6 +11,11 @@
    * an airline that is already flying, so it only helps ahead of time. That is
    * the honest shape of the lever and the screen says so rather than implying
    * a full airport can be bought into.
+   *
+   * A maintenance bay is the other half of what an airline builds on the
+   * ground, and it belongs on the same screen for the same reason: both are
+   * standing costs bought at a place, both are capped by how much room the
+   * airport has, and the decision is always about one airport at a time.
    */
   import type { Game } from '../lib/game.svelte';
   import { money } from '../lib/game.svelte';
@@ -43,7 +48,11 @@
   );
 
   const held = $derived(rows.filter((a) => a.gates > 0));
+  const based = $derived(rows.filter((a) => a.hangarBays > 0));
   const dailyGateCost = $derived(held.reduce((sum, a) => sum + a.gates * a.gateDailyCost, 0));
+  const dailyBayCost = $derived(
+    based.reduce((sum, a) => sum + a.hangarBays * a.bayDailyCost, 0),
+  );
   const cash = $derived(snap?.cash ?? 0);
 
   function lease(airport: string, count: number) {
@@ -54,14 +63,25 @@
     game.send({ kind: 'releaseGates', airport, count });
   }
 
+  function build(airport: string, bays: number) {
+    game.send({ kind: 'buildHangar', airport, bays });
+  }
+
+  function close(airport: string, bays: number) {
+    game.send({ kind: 'closeHangar', airport, bays });
+  }
+
   const columns: Column<(typeof rows)[number]>[] = [
-    { key: 'airport', label: 'Flughafen', width: 'minmax(160px, 1.3fr)', priority: 'primary', compare: (a, b) => a.code.localeCompare(b.code) },
-    { key: 'load', label: 'Auslastung', width: '190px', priority: 'primary', compare: (a, b) => a.load - b.load, tooltip: 'Bewegungen aller Airlines gegen die Kapazität des Flughafens. Ein Umlauf sind zwei Bewegungen an jedem Ende.' },
-    { key: 'mine', label: 'davon du', width: '100px', align: 'right', priority: 'secondary', compare: (a, b) => a.mine - b.mine },
-    { key: 'gates', label: 'Gates', width: '90px', align: 'right', priority: 'primary', compare: (a, b) => a.gates - b.gates, tooltip: 'Reservierte Bewegungen. Ein Gate schafft keine Kapazität, es hält vorhandene für dich frei.' },
-    { key: 'cost', label: 'Miete/Tag', width: '110px', align: 'right', priority: 'detail', compare: (a, b) => a.gates * a.gateDailyCost - b.gates * b.gateDailyCost },
-    { key: 'actions', label: '', width: '190px', align: 'right', priority: 'primary' },
+    { key: 'airport', label: 'Flughafen', width: 'minmax(150px, 1.2fr)', priority: 'primary', compare: (a, b) => a.code.localeCompare(b.code) },
+    { key: 'load', label: 'Auslastung', width: '180px', priority: 'primary', compare: (a, b) => a.load - b.load, tooltip: 'Bewegungen aller Airlines gegen die Kapazität des Flughafens. Ein Umlauf sind zwei Bewegungen an jedem Ende.' },
+    { key: 'mine', label: 'davon du', width: '90px', align: 'right', priority: 'secondary', compare: (a, b) => a.mine - b.mine },
+    { key: 'gates', label: 'Gates', width: '180px', align: 'right', priority: 'secondary', compare: (a, b) => a.gates - b.gates, tooltip: 'Reservierte Bewegungen. Ein Gate schafft keine Kapazität, es hält vorhandene für dich frei.' },
+    { key: 'bays', label: 'Werft', width: '180px', align: 'right', priority: 'secondary', compare: (a, b) => a.hangarBays - b.hangarBays, tooltip: 'Eigene Wartungsplätze. Sie erlauben nichts Neues — sie machen dieselbe Wartung billiger und kürzer, und nur für Maschinen, die hier stehen.' },
+    { key: 'cost', label: 'Kosten/Tag', width: '110px', align: 'right', priority: 'detail', compare: (a, b) => dailyCost(a) - dailyCost(b) },
   ];
+
+  const dailyCost = (row: (typeof rows)[number]) =>
+    row.gates * row.gateDailyCost + row.hangarBays * row.bayDailyCost;
 </script>
 
 <div class="screen">
@@ -69,9 +89,12 @@
     <span>
       {held.length} Flughäfen mit Gates ·
       <b class="num">{money(dailyGateCost)}</b> Miete pro Tag
+      <span class="dim">
+        · {based.length} mit eigener Werft · <b class="num">{money(dailyBayCost)}</b> Unterhalt
+      </span>
     </span>
     <span class="dim">
-      Ein Gate reserviert Bewegungen — es schafft keine.
+      Beides ist jeden Tag fällig, ob genutzt oder nicht.
     </span>
   </div>
 
@@ -96,35 +119,63 @@
         {:else if column.key === 'mine'}
           <span class="num" class:dim={row.mine === 0}>{row.mine}</span>
         {:else if column.key === 'gates'}
-          {#if row.gates > 0}
-            <StatChip value={`${row.gates} · ${row.reserved}`} tone="good" />
-          {:else}
-            <span class="num dim">—</span>
-          {/if}
-        {:else if column.key === 'cost'}
-          <span class="num" class:dim={row.gates === 0}>
-            {row.gates === 0 ? '—' : money(row.gates * row.gateDailyCost)}
-          </span>
-        {:else if column.key === 'actions'}
-          <span class="actions">
-            {#if row.leasable > 0}
+          <span class="holding">
+            {#if row.gates > 0}
+              <StatChip value={`${row.gates} · ${row.reserved}`} tone="good" />
+            {:else}
+              <span class="num dim">—</span>
+            {/if}
+            <span class="actions">
               <button
                 onclick={() => lease(row.code, 1)}
-                disabled={row.gateSetupCost > cash}
-                title={`Einmalig ${money(row.gateSetupCost)}, danach ${money(row.gateDailyCost)} pro Tag · ${row.leasable} verfügbar`}
+                disabled={row.leasable === 0 || row.gateSetupCost > cash}
+                title={row.leasable === 0
+                  ? 'Kein freier Platz mehr — ein Gate kann keiner Airline weggenommen werden, die schon fliegt.'
+                  : `Einmalig ${money(row.gateSetupCost)}, danach ${money(row.gateDailyCost)} pro Tag · ${row.leasable} verfügbar`}
               >
-                <Icon name="plus" size={13} /> Gate
+                <Icon name="plus" size={13} />
               </button>
+              <button
+                onclick={() => release(row.code, 1)}
+                disabled={row.gates === 0}
+                title="Gate zurückgeben. Die Einrichtungskosten werden nicht erstattet."
+              >
+                <Icon name="minus" size={13} />
+              </button>
+            </span>
+          </span>
+        {:else if column.key === 'bays'}
+          <span class="holding">
+            {#if row.hangarBays > 0}
+              <StatChip
+                value={`${row.hangarBays} · ${row.baysInUse} belegt`}
+                tone={row.baysInUse >= row.hangarBays ? 'poor' : 'good'}
+              />
             {:else}
-              <span class="dim none">kein Platz</span>
+              <span class="num dim">—</span>
             {/if}
-            <button
-              onclick={() => release(row.code, 1)}
-              disabled={row.gates === 0}
-              title="Gate zurückgeben. Die Einrichtungskosten werden nicht erstattet."
-            >
-              <Icon name="minus" size={13} />
-            </button>
+            <span class="actions">
+              <button
+                onclick={() => build(row.code, 1)}
+                disabled={row.buildableBays === 0 || row.bayBuildCost > cash}
+                title={row.buildableBays === 0
+                  ? 'Der Flughafen hat keinen Platz mehr für weitere Wartungsplätze.'
+                  : `Bau ${money(row.bayBuildCost)}, danach ${money(row.bayDailyCost)} Unterhalt pro Tag · noch ${row.buildableBays} möglich`}
+              >
+                <Icon name="plus" size={13} />
+              </button>
+              <button
+                onclick={() => close(row.code, 1)}
+                disabled={row.hangarBays === 0 || row.hangarBays === row.baysInUse}
+                title="Wartungsplatz aufgeben. Der Bau wird nicht erstattet, und ein belegter Platz lässt sich nicht schließen."
+              >
+                <Icon name="minus" size={13} />
+              </button>
+            </span>
+          </span>
+        {:else if column.key === 'cost'}
+          <span class="num" class:dim={dailyCost(row) === 0}>
+            {dailyCost(row) === 0 ? '—' : money(dailyCost(row))}
           </span>
         {/if}
       {/snippet}
@@ -134,7 +185,9 @@
   <p class="footnote">
     Ein Gate kann keiner Airline weggenommen werden, die schon fliegt — an einem
     vollen Flughafen ist nichts mehr zu holen. Der Hebel wirkt vorher, nicht
-    danach.
+    danach. Eine eigene Werft nimmt Maschinen, die hier stehen und unter 45 %
+    Zustand gefallen sind, von selbst herein; ein belegter Platz steht der
+    nächsten Maschine nicht zur Verfügung.
   </p>
 </div>
 
@@ -189,6 +242,14 @@
     color: var(--fg-muted);
   }
 
+  .holding {
+    display: inline-flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--space-3);
+    min-width: 0;
+  }
+
   .actions {
     display: inline-flex;
     align-items: center;
@@ -213,10 +274,6 @@
   .actions button:disabled {
     opacity: 0.4;
     cursor: not-allowed;
-  }
-
-  .none {
-    font-size: var(--text-xs);
   }
 
   .footnote {

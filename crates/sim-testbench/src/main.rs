@@ -5,6 +5,8 @@
 //! up as a drifting number here long before anyone feels them in the game.
 //!
 //! Usage: `cargo run --release -p sim-testbench -- [years] [seed]`
+//! Optional: `--sweep` for the fare curve, `--base` for the hangar comparison,
+//! `--scores` for how the rivals rank their options.
 
 use sim_core::{new_campaign, Command, Content, Date};
 use std::time::Instant;
@@ -237,6 +239,93 @@ fn price_sweep(years: u32, seed: u64) {
     }
 }
 
+/// Runs the same scripted airline with and without a maintenance base.
+///
+/// The question a hangar poses is arithmetic and nothing else: the building is
+/// owed every day, and it pays for itself only out of what it saves on shop
+/// visits and out of the hours it hands back to the schedule. Guessing at that
+/// is how a facility ends up either free money or decoration, so it is
+/// measured here the same way fares are.
+fn base_comparison(years: u32, seed: u64) {
+    use sim_content::Content;
+    println!();
+    println!(
+        "maintenance base: the same airline with and without one bay at EDDF, {years} year(s) flown"
+    );
+    // The ledger is trimmed to the last two years, so every column but cash
+    // covers that window and not the whole run. Saying "10 years" above a
+    // two-year sum is exactly the kind of quietly wrong number this runner
+    // exists to catch.
+    println!("(costs and result cover the retained window; cash is the whole run)");
+    println!(
+        "{:>6}  {:>5}  {:>13}  {:>12}  {:>9}  {:>14}  {:>14}",
+        "bays", "days", "maintenance", "base cost", "flights", "op result", "cash"
+    );
+
+    for bays in [0u32, 1] {
+        let mut sim = new_campaign(
+            "Base Air",
+            "EDDF",
+            Date {
+                year: 2000,
+                month: 1,
+                day: 1,
+            },
+            seed,
+            Content::embedded().expect("content"),
+        )
+        .expect("campaign starts");
+
+        for (from, to, price, frequency) in OPENING {
+            sim.apply(Command::OpenRoute {
+                origin: (*from).into(),
+                destination: (*to).into(),
+                price: *price,
+                daily_frequency: *frequency,
+            });
+        }
+        let snap = sim.snapshot();
+        for (aircraft, route) in snap.aircraft.iter().zip(snap.routes.iter()) {
+            sim.apply(Command::AssignAircraft {
+                aircraft_id: aircraft.id.clone(),
+                route_id: route.id.clone(),
+            });
+        }
+        if bays > 0 {
+            sim.apply(Command::BuildHangar {
+                airport: "EDDF".into(),
+                bays,
+            });
+            assert_eq!(
+                sim.world()
+                    .airline
+                    .hangars
+                    .get(&sim_core::ids::AirportId::new("EDDF"))
+                    .copied()
+                    .unwrap_or(0),
+                bays,
+                "the bay was not built - the comparison would measure nothing"
+            );
+        }
+
+        for _ in 0..(years * 365) {
+            sim.apply(Command::SkipDay);
+            keep_the_fleet_flying(&mut sim);
+        }
+
+        let history = &sim.world().history;
+        let maintenance: f64 = history.iter().map(|d| d.maintenance_cost.units()).sum();
+        let base: f64 = history.iter().map(|d| d.hangar_cost.units()).sum();
+        let flights: u32 = history.iter().map(|d| d.flights_completed).sum();
+        let result: f64 = history.iter().map(|d| d.profit().units()).sum();
+        println!(
+            "{bays:>6}  {:>5}  {maintenance:>13.0}  {base:>12.0}  {flights:>9}  {result:>14.0}  {:>14.0}",
+            history.len(),
+            sim.world().airline.cash.units()
+        );
+    }
+}
+
 fn main() {
     let mut args = std::env::args().skip(1);
     let years: u32 = args.next().and_then(|a| a.parse().ok()).unwrap_or(10);
@@ -437,6 +526,10 @@ fn main() {
 
     if std::env::args().any(|arg| arg == "--sweep") {
         price_sweep(years.max(1), seed);
+    }
+
+    if std::env::args().any(|arg| arg == "--base") {
+        base_comparison(years.max(1), seed);
     }
 
     if std::env::args().any(|arg| arg == "--scores") {

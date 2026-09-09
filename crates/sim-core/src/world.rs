@@ -51,6 +51,10 @@ pub struct Airline {
     /// save and iterated when costs are booked, and both have to come out in
     /// the same order every run.
     pub gates: BTreeMap<AirportId, u32>,
+    /// Maintenance bays built, by airport. A bay does not let the airline do
+    /// anything it could not buy in; it does the same work in-house, for less
+    /// and in less time - see `crate::hangars`.
+    pub hangars: BTreeMap<AirportId, u32>,
 }
 
 /// People on the books.
@@ -115,7 +119,14 @@ pub enum AircraftStatus {
     /// Turnaround between legs.
     Turnaround { minutes_remaining: u32 },
     /// Out of service until the maintenance work is done.
-    Maintenance { minutes_remaining: u32 },
+    ///
+    /// `in_house` records whether the airline's own bay is doing the work,
+    /// because a bay is occupied for as long as the visit lasts and the
+    /// occupancy has to survive a save. A bought-in visit blocks nothing.
+    Maintenance {
+        minutes_remaining: u32,
+        in_house: bool,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -180,6 +191,12 @@ pub struct DayLedger {
     /// Gate leases. Owed whether the gate is used or not - that is what makes
     /// holding capacity a decision rather than free insurance.
     pub gate_cost: Money,
+    /// Hangar bays: what building them cost, and what holding them costs each
+    /// day. Kept apart from `maintenance_cost` on purpose - the whole question
+    /// a base poses is whether the standing cost of the building is less than
+    /// what it saves on the work, and one line containing both could never
+    /// answer it.
+    pub hangar_cost: Money,
     /// Salaries. The one operating line that is owed whether the fleet flies
     /// or not, which is what gives the airline a result to earn rather than
     /// only a margin to collect.
@@ -212,6 +229,7 @@ impl DayLedger {
             + self.maintenance_cost
             + self.staff_cost
             + self.gate_cost
+            + self.hangar_cost
     }
 
     /// Operating result: what the airline earned by flying, before
@@ -326,6 +344,7 @@ impl World {
                 // the opening roster matches what there is to fly.
                 staff: Staff::default(),
                 gates: BTreeMap::new(),
+                hangars: BTreeMap::new(),
             },
             aircraft: SlotMap::with_key(),
             routes: SlotMap::with_key(),

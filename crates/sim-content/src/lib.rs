@@ -138,6 +138,58 @@ impl GateParams {
     }
 }
 
+/// Hangars: the airline's own maintenance base.
+///
+/// A shop visit is available anywhere - there is always somebody who will sell
+/// one - but it is bought at arm's length, at the going rate and on the
+/// provider's schedule. A hangar of your own is the same work done in-house:
+/// cheaper, and quicker, because the aircraft is not queuing behind somebody
+/// else's fleet.
+///
+/// What it buys is therefore not a new ability but a better price on one the
+/// airline already has, bounded by how many bays there are. Bays are the
+/// scarce part: an airport only has so much room to build on, and a bay with
+/// an aircraft in it is not available for the next one.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HangarParams {
+    /// Bays even the smallest airport will allow, and how many more each unit
+    /// of catchment is worth. A base is a building on land the airport has.
+    pub bays_base: u32,
+    pub bays_per_catchment: f32,
+    /// Building one bay, and holding it for a day. Land near a large airport
+    /// is dearer, so both scale with catchment.
+    pub build_cost_base: f64,
+    pub build_cost_per_catchment: f64,
+    pub daily_upkeep_base: f64,
+    pub daily_upkeep_per_catchment: f64,
+    /// What an in-house visit costs and takes, as a share of the bought-in
+    /// one. Both below 1: the saving is the whole reason to build.
+    pub in_house_cost_share: f64,
+    pub in_house_time_share: f32,
+    /// Condition at which an idle aircraft standing at one of the airline's
+    /// own bases is taken in without being asked.
+    ///
+    /// Comfortably above the 25 at which an aircraft is grounded: the point of
+    /// a base is that the fleet does not quietly grind down to unflyable while
+    /// the player is looking at the network screen.
+    pub auto_maintenance_below: f32,
+}
+
+impl HangarParams {
+    /// The most bays this airport will ever allow.
+    pub fn max_bays(&self, catchment: f32) -> u32 {
+        self.bays_base + (catchment * self.bays_per_catchment) as u32
+    }
+
+    pub fn build_cost(&self, catchment: f32) -> f64 {
+        self.build_cost_base + self.build_cost_per_catchment * catchment as f64
+    }
+
+    pub fn daily_upkeep(&self, catchment: f32) -> f64 {
+        self.daily_upkeep_base + self.daily_upkeep_per_catchment * catchment as f64
+    }
+}
+
 /// Tunable numbers the economy model reads. Kept out of the code so balancing
 /// is a data change reviewed on its own.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -180,6 +232,9 @@ pub struct EconomyParams {
 
     /// Gates, the lever against a full airport.
     pub gates: GateParams,
+
+    /// Hangars: maintenance done in-house rather than bought in.
+    pub hangars: HangarParams,
 
     /// Annual interest an airline with no debt pays.
     pub loan_base_rate: f64,

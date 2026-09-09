@@ -7,8 +7,8 @@
 
 use crate::bridge_id::encode;
 use crate::world::{AircraftStatus, World};
-use sim_content::Content;
 use serde::{Deserialize, Serialize};
+use sim_content::Content;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
@@ -88,6 +88,17 @@ pub struct AirportSlotView {
     /// What one more gate would cost to take on, and to hold for a day.
     pub gate_setup_cost: f64,
     pub gate_daily_cost: f64,
+
+    /// Maintenance bays built here, and how many have an aircraft in them
+    /// right now. A bay in use is not available to the next arrival, which is
+    /// the whole reason the second number is worth sending.
+    pub hangar_bays: u32,
+    pub bays_in_use: u32,
+    /// Bays the airport still has room for. Larger airports allow more.
+    pub buildable_bays: u32,
+    /// What one more bay would cost to build, and to hold for a day.
+    pub bay_build_cost: f64,
+    pub bay_daily_cost: f64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -199,9 +210,9 @@ impl Snapshot {
                         AircraftStatus::Turnaround { minutes_remaining } => {
                             ("turnaround", minutes_remaining)
                         }
-                        AircraftStatus::Maintenance { minutes_remaining } => {
-                            ("maintenance", minutes_remaining)
-                        }
+                        AircraftStatus::Maintenance {
+                            minutes_remaining, ..
+                        } => ("maintenance", minutes_remaining),
                     };
                     let (leg_origin, leg_destination, leg_progress) = match ac.status {
                         AircraftStatus::InFlight {
@@ -281,20 +292,20 @@ impl Snapshot {
                 let required = crate::staff::requirement(world, content);
                 let params = &content.economy.staff;
                 sim_econ::staff::Role::ALL
-                .iter()
-                .map(|&role| {
-                    let employed = world.airline.staff.of(role);
-                    StaffRoleView {
-                        role: role.label().to_string(),
-                        employed,
-                        required: required.of(role),
-                        daily_salary: role.daily_salary(params),
-                        daily_cost: employed as f64 * role.daily_salary(params),
-                        hire_cost: sim_econ::staff::recruitment_cost(role, 1, params),
-                        fire_cost: sim_econ::staff::severance_cost(role, 1, params),
-                    }
-                })
-                .collect()
+                    .iter()
+                    .map(|&role| {
+                        let employed = world.airline.staff.of(role);
+                        StaffRoleView {
+                            role: role.label().to_string(),
+                            employed,
+                            required: required.of(role),
+                            daily_salary: role.daily_salary(params),
+                            daily_cost: employed as f64 * role.daily_salary(params),
+                            hire_cost: sim_econ::staff::recruitment_cost(role, 1, params),
+                            fire_cost: sim_econ::staff::severance_cost(role, 1, params),
+                        }
+                    })
+                    .collect()
             },
             uncrewed_aircraft: crate::staff::uncrewed(world),
             airports: {
@@ -314,6 +325,11 @@ impl Snapshot {
                             leasable: crate::slots::leasable_gates(world, content, id),
                             gate_setup_cost: content.economy.gates.setup_cost(airport.catchment),
                             gate_daily_cost: content.economy.gates.daily_lease(airport.catchment),
+                            hangar_bays: crate::hangars::bays(world, id),
+                            bays_in_use: crate::hangars::occupied(world, id),
+                            buildable_bays: crate::hangars::buildable(world, content, id),
+                            bay_build_cost: content.economy.hangars.build_cost(airport.catchment),
+                            bay_daily_cost: content.economy.hangars.daily_upkeep(airport.catchment),
                         }
                     })
                     .collect()

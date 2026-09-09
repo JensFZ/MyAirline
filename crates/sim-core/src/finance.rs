@@ -79,6 +79,8 @@ pub struct PeriodView {
     pub staff: f64,
     /// Gate leases and what taking them on cost.
     pub gates: f64,
+    /// Hangar bays: upkeep, plus what building them cost over the window.
+    pub hangars: f64,
     pub expenses: f64,
     pub profit: f64,
     /// Net fleet investment. Not part of `profit`; shown on its own line.
@@ -108,6 +110,7 @@ impl PeriodView {
             maintenance: 0.0,
             staff: 0.0,
             gates: 0.0,
+            hangars: 0.0,
             expenses: 0.0,
             profit: 0.0,
             capex: 0.0,
@@ -127,6 +130,7 @@ impl PeriodView {
         let mut maintenance = Money::ZERO;
         let mut staff = Money::ZERO;
         let mut gates = Money::ZERO;
+        let mut hangars = Money::ZERO;
         let mut capex = Money::ZERO;
         let mut interest = Money::ZERO;
 
@@ -138,6 +142,7 @@ impl PeriodView {
             maintenance += day.maintenance_cost;
             staff += day.staff_cost;
             gates += day.gate_cost;
+            hangars += day.hangar_cost;
             capex += day.capex();
             interest += day.interest_paid;
             view.passengers += day.passengers;
@@ -145,7 +150,7 @@ impl PeriodView {
             view.flights += day.flights_completed;
         }
 
-        let expenses = fuel + crew + fees + maintenance + staff + gates;
+        let expenses = fuel + crew + fees + maintenance + staff + gates + hangars;
         view.revenue = revenue.units();
         view.fuel = fuel.units();
         view.crew = crew.units();
@@ -153,6 +158,7 @@ impl PeriodView {
         view.maintenance = maintenance.units();
         view.staff = staff.units();
         view.gates = gates.units();
+        view.hangars = hangars.units();
         view.expenses = expenses.units();
         view.profit = (revenue - expenses).units();
         view.capex = capex.units();
@@ -306,13 +312,13 @@ mod tests {
     fn the_cost_breakdown_adds_up() {
         let sim = flown_campaign(20);
         let report = FinanceReport::of(sim.world(), sim.content());
-        let parts =
-            report.month.fuel
-                + report.month.crew
-                + report.month.fees
-                + report.month.maintenance
-                + report.month.staff
-                + report.month.gates;
+        let parts = report.month.fuel
+            + report.month.crew
+            + report.month.fees
+            + report.month.maintenance
+            + report.month.staff
+            + report.month.gates
+            + report.month.hangars;
         assert!(
             (parts - report.month.expenses).abs() < 0.01,
             "breakdown {parts} does not match total {}",

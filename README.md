@@ -487,10 +487,10 @@ respectively, so neither has been run on a device yet.
 M2 is complete: hub, network, fleet, aircraft market, finance, the live map,
 and saves that survive closing the game.
 
-Not yet built: hangars and the rest of the infrastructure list, marketing,
-suppliers and the fuel market. Rivals do not lease gates yet — only the player
-can reserve capacity, which is a real asymmetry and the first thing to fix if
-gates turn out to matter.
+Not yet built: marketing, suppliers and the fuel market, the charter market
+and events. Rivals neither lease gates nor build hangars — only the player can
+reserve capacity or bring maintenance in-house, which is a real asymmetry and
+the first thing to fix if either turns out to matter.
 
 **M4 is met.** Rivals enter the player's markets and hold ground there — in the
 reference ten-year run the player shares one of its own pairs with a competitor
@@ -643,6 +643,57 @@ invents no capacity, that using reserved room does not take a second bite, that
 a full airport offers none, and that giving one back stops the lease without
 refunding the setup. The reference player never congests its own hub, so there
 is nothing to measure there and the README does not pretend otherwise.
+
+### Hangars: maintenance the airline does itself
+
+A shop visit was always available anywhere, at the going rate — somebody will
+always sell one. A hangar buys **no new ability**, only a better price on the
+work the airline already had done: an aircraft standing at an airport where the
+airline has a bay free is looked after in-house, for 45 % of the bought-in cost
+and in half the downtime. Anywhere else nothing changes, which is why every
+existing balance figure is untouched.
+
+Two things stop it being free money. The building is owed for every day it
+stands, whether anything was wheeled into it or not — the third such line after
+wages and gate leases — and **bays are finite in two ways**: an airport allows
+only so many, scaled by its catchment (one at Hamburg, four at Frankfurt, five
+at Heathrow), and a bay with an aircraft in it is not available to the next
+one. A base with one bay serves one aircraft at a time.
+
+What a base is actually for is the part the player never clicks: an idle
+aircraft standing at one, worn below 45 %, goes in by itself. That is the same
+45 % at which the fleet list already puts a wrench on the row, so the badge and
+the hangar agree about when something is due.
+
+The arithmetic is measured rather than asserted — `--base` runs the scripted
+campaign twice, with and without one bay at Frankfurt:
+
+| Bays | Maintenance | Base cost | Flights | Operating result |
+|---:|---:|---:|---:|---:|
+| 0 | 2 976 141 | 0 | 5 822 | 17 756 743 |
+| 1 | 1 847 760 | 897 900 | 5 840 | 18 077 104 |
+
+(the retained two-year window; the ledger keeps no more than that)
+
+So one bay saves about 1.13 M of maintenance against 0.90 M of upkeep and
+hands back eighteen flights — **+320 k on the operating result, against a
+3.02 M building**. For the reference airline, which bases two aircraft at
+Frankfurt, a bay does not pay for itself, and that is the intended shape: the
+upkeep is fixed and the saving is per aircraft, so a base rewards concentrating
+a fleet at a hub and punishes building one for a fleet that is not there.
+Carrying those two rows forward — 282 k saved per aircraft per year against
+449 k of upkeep and 302 k of building written off over ten — it turns positive
+at about three aircraft based at the same airport. That is an extrapolation
+from the two measured rows, not a third measurement.
+
+The reference ten-year run is unchanged to the digit — 747 contested days, the
+same airport loads, the same player figures — because the scripted player
+builds nothing. The mechanic is carried by tests: that a bought-in visit is
+priced exactly as before, that a bay makes the same visit cheaper and quicker,
+that a bay in use is not available to the next aircraft, that a base ignores an
+aircraft standing somewhere else, that an airport cannot be built on past its
+room, that a bay with an aircraft in it cannot be closed, and that closing one
+refunds nothing.
 
 ### What the economy still does
 

@@ -16,7 +16,11 @@ staff: number,
 /**
  * Gate leases and what taking them on cost.
  */
-gates: number, expenses: number, profit: number, 
+gates: number, 
+/**
+ * Hangar bays: upkeep, plus what building them cost over the window.
+ */
+hangars: number, expenses: number, profit: number, 
 /**
  * Net fleet investment. Not part of `profit`; shown on its own line.
  */

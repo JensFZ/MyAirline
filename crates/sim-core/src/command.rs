@@ -65,6 +65,16 @@ pub enum Command {
     #[serde(rename_all = "camelCase")]
     ReleaseGates { airport: String, count: u32 },
 
+    /// Builds maintenance bays at an airport. Paid for once, and owed for
+    /// every day thereafter - a hangar is a building, not a subscription that
+    /// can be paused.
+    #[serde(rename_all = "camelCase")]
+    BuildHangar { airport: String, bays: u32 },
+    /// Closes bays again. Like a gate, nothing is refunded, and a bay with an
+    /// aircraft in it cannot be closed out from under it.
+    #[serde(rename_all = "camelCase")]
+    CloseHangar { airport: String, bays: u32 },
+
     /// Borrows against the fleet. The rate depends on how much of it is
     /// already mortgaged.
     #[serde(rename_all = "camelCase")]
@@ -118,6 +128,12 @@ pub enum Rejection {
     #[error("only {held} gates held at {airport}")]
     #[serde(rename_all = "camelCase")]
     NotThatManyGates { airport: String, held: u32 },
+    #[error("{airport} has room for no more bays")]
+    #[serde(rename_all = "camelCase")]
+    NoHangarSpace { airport: String, available: u32 },
+    #[error("only {held} bays can be closed at {airport}")]
+    #[serde(rename_all = "camelCase")]
+    NotThatManyBays { airport: String, held: u32 },
     #[error("unknown staff role: {role}")]
     #[serde(rename_all = "camelCase")]
     UnknownRole { role: String },

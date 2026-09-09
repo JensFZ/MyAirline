@@ -209,6 +209,8 @@ impl Sim {
             }
             Command::LeaseGates { airport, count } => self.lease_gates(&airport, count),
             Command::ReleaseGates { airport, count } => self.release_gates(&airport, count),
+            Command::BuildHangar { airport, bays } => self.build_hangar(&airport, bays),
+            Command::CloseHangar { airport, bays } => self.close_hangar(&airport, bays),
             Command::HireStaff { role, count } => self.hire_staff(&role, count),
             Command::FireStaff { role, count } => self.fire_staff(&role, count),
             Command::TakeLoan { amount } => {
@@ -270,26 +272,17 @@ impl Sim {
                 if !matches!(self.world.aircraft[id].status, AircraftStatus::Idle) {
                     return Err(Rejection::AircraftBusy);
                 }
-                let aircraft = &self.world.aircraft[id];
-                let list_price = self
-                    .content
-                    .aircraft_type(&aircraft.type_id)
-                    .map(|t| t.price)
-                    .unwrap_or(0.0);
-                let cost =
-                    Money::from_f64(sim_ops::maintenance_cost(list_price, aircraft.condition));
-                if self.world.airline.cash < cost {
+                // Where the aircraft is standing decides the price: in one of
+                // the free bays the airline built, or bought in at the going
+                // rate exactly as it always was.
+                let quoted = crate::hangars::visit(&self.world, &self.content, id);
+                if self.world.airline.cash < quoted.cost {
                     return Err(Rejection::InsufficientFunds {
-                        needed: cost.units(),
+                        needed: quoted.cost.units(),
                         available: self.world.airline.cash.units(),
                     });
                 }
-                let minutes = sim_ops::maintenance_minutes(aircraft.condition);
-                self.world.airline.cash -= cost;
-                self.world.today.maintenance_cost += cost;
-                self.world.aircraft[id].status = AircraftStatus::Maintenance {
-                    minutes_remaining: minutes,
-                };
+                self.send_to_shop(id, quoted);
                 Ok(())
             }
         }
@@ -451,10 +444,92 @@ impl Sim {
         Ok(())
     }
 
+    fn build_hangar(&mut self, airport: &str, bays: u32) -> Result<(), Rejection> {
+        if bays == 0 {
+            return Err(Rejection::OutOfRange {
+                what: "bays".into(),
+            });
+        }
+        let def = self
+            .content
+            .airport(&airport.to_ascii_uppercase())
+            .ok_or_else(|| Rejection::UnknownAirport {
+                code: airport.to_string(),
+            })?;
+        let catchment = def.catchment;
+        let id = AirportId::new(&def.code);
+        let code = def.code.clone();
+
+        let available = crate::hangars::buildable(&self.world, &self.content, id);
+        if bays > available {
+            return Err(Rejection::NoHangarSpace {
+                airport: code,
+                available,
+            });
+        }
+
+        let cost =
+            Money::from_f64(self.content.economy.hangars.build_cost(catchment) * bays as f64);
+        if cost > self.world.airline.cash {
+            return Err(Rejection::InsufficientFunds {
+                needed: cost.units(),
+                available: self.world.airline.cash.units(),
+            });
+        }
+        self.world.airline.cash -= cost;
+        self.world.today.hangar_cost += cost;
+        *self.world.airline.hangars.entry(id).or_insert(0) += bays;
+        Ok(())
+    }
+
+    fn close_hangar(&mut self, airport: &str, bays: u32) -> Result<(), Rejection> {
+        if bays == 0 {
+            return Err(Rejection::OutOfRange {
+                what: "bays".into(),
+            });
+        }
+        let def = self
+            .content
+            .airport(&airport.to_ascii_uppercase())
+            .ok_or_else(|| Rejection::UnknownAirport {
+                code: airport.to_string(),
+            })?;
+        let id = AirportId::new(&def.code);
+        let held = crate::hangars::bays(&self.world, id);
+        // Only the empty bays can go. Closing one with an aircraft in it would
+        // either strand the work or finish it for free, and neither is honest.
+        let closable = crate::hangars::free_bays(&self.world, id);
+        if bays > closable {
+            return Err(Rejection::NotThatManyBays {
+                airport: def.code.clone(),
+                held: closable,
+            });
+        }
+        // Nothing is refunded, for the same reason a gate is not: the money
+        // went into a building.
+        if held == bays {
+            self.world.airline.hangars.remove(&id);
+        } else {
+            self.world.airline.hangars.insert(id, held - bays);
+        }
+        Ok(())
+    }
+
+    /// Books a shop visit and takes the aircraft out of service for it.
+    fn send_to_shop(&mut self, id: AircraftId, quoted: crate::hangars::Visit) {
+        self.world.airline.cash -= quoted.cost;
+        self.world.today.maintenance_cost += quoted.cost;
+        self.world.aircraft[id].status = AircraftStatus::Maintenance {
+            minutes_remaining: quoted.minutes,
+            in_house: quoted.in_house,
+        };
+    }
+
     fn hire_staff(&mut self, role: &str, count: u32) -> Result<(), Rejection> {
-        let role = sim_econ::staff::Role::from_label(role).ok_or_else(|| Rejection::UnknownRole {
-            role: role.to_string(),
-        })?;
+        let role =
+            sim_econ::staff::Role::from_label(role).ok_or_else(|| Rejection::UnknownRole {
+                role: role.to_string(),
+            })?;
         if count == 0 {
             return Err(Rejection::OutOfRange {
                 what: "count".into(),
@@ -477,9 +552,10 @@ impl Sim {
     }
 
     fn fire_staff(&mut self, role: &str, count: u32) -> Result<(), Rejection> {
-        let role = sim_econ::staff::Role::from_label(role).ok_or_else(|| Rejection::UnknownRole {
-            role: role.to_string(),
-        })?;
+        let role =
+            sim_econ::staff::Role::from_label(role).ok_or_else(|| Rejection::UnknownRole {
+                role: role.to_string(),
+            })?;
         let employed = self.world.airline.staff.of(role);
         if count == 0 {
             return Err(Rejection::OutOfRange {
@@ -589,15 +665,21 @@ impl Sim {
                     }
                 }
                 AircraftStatus::Turnaround { minutes_remaining }
-                | AircraftStatus::Maintenance { minutes_remaining } => {
+                | AircraftStatus::Maintenance {
+                    minutes_remaining, ..
+                } => {
                     if minutes_remaining > 1 {
                         match status {
                             AircraftStatus::Turnaround { .. } => AircraftStatus::Turnaround {
                                 minutes_remaining: minutes_remaining - 1,
                             },
-                            _ => AircraftStatus::Maintenance {
-                                minutes_remaining: minutes_remaining - 1,
-                            },
+                            AircraftStatus::Maintenance { in_house, .. } => {
+                                AircraftStatus::Maintenance {
+                                    minutes_remaining: minutes_remaining - 1,
+                                    in_house,
+                                }
+                            }
+                            _ => status,
                         }
                     } else {
                         if matches!(status, AircraftStatus::Maintenance { .. }) {
@@ -885,6 +967,22 @@ impl Sim {
         let gates = crate::slots::daily_gate_cost(&self.world, &self.content);
         self.world.airline.cash -= gates;
         self.world.today.gate_cost += gates;
+
+        // Hangar bays, on the same terms again: a building is owed for whether
+        // an aircraft was wheeled into it today or not.
+        let hangars = crate::hangars::daily_upkeep(&self.world, &self.content);
+        self.world.airline.cash -= hangars;
+        self.world.today.hangar_cost += hangars;
+
+        // What a base is actually for: an aircraft standing at one, worn past
+        // the threshold, goes in without being asked. Only if the airline can
+        // pay for it - a base does not run up debt on its own.
+        for id in crate::hangars::due(&self.world, &self.content) {
+            let quoted = crate::hangars::visit(&self.world, &self.content, id);
+            if quoted.cost <= self.world.airline.cash {
+                self.send_to_shop(id, quoted);
+            }
+        }
 
         // Salaries. Owed whether anything flew or not - that is the whole
         // point of the line, and the reason an idle fleet is now expensive

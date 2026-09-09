@@ -29,4 +29,18 @@ leasable: number,
 /**
  * What one more gate would cost to take on, and to hold for a day.
  */
-gateSetupCost: number, gateDailyCost: number, };
+gateSetupCost: number, gateDailyCost: number, 
+/**
+ * Maintenance bays built here, and how many have an aircraft in them
+ * right now. A bay in use is not available to the next arrival, which is
+ * the whole reason the second number is worth sending.
+ */
+hangarBays: number, baysInUse: number, 
+/**
+ * Bays the airport still has room for. Larger airports allow more.
+ */
+buildableBays: number, 
+/**
+ * What one more bay would cost to build, and to hold for a day.
+ */
+bayBuildCost: number, bayDailyCost: number, };
