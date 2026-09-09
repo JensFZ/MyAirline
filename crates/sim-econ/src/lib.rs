@@ -406,6 +406,7 @@ mod tests {
             movement_fee_per_tonne: 20.0,
             passenger_fee: 16.0,
             runway_m: 3500,
+            daily_slots: 200,
         }
     }
 

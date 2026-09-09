@@ -30,6 +30,14 @@ pub struct Airport {
     pub passenger_fee: f64,
     /// Runway length in metres. Aircraft types below this cannot operate here.
     pub runway_m: u32,
+    /// Aircraft movements the airport can handle in a day, counting each
+    /// departure and each arrival separately.
+    ///
+    /// Capacity is the scarcity the network model was missing. Without it an
+    /// airport is an infinite hole that any number of airlines can pour
+    /// frequency into, so a busy city pair never runs out of anything but
+    /// passengers - and a hub is worth no more than the demand around it.
+    pub daily_slots: u32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

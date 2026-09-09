@@ -632,8 +632,15 @@ fn market_options(
                     aircraft_type.turnaround_min,
                     WANTED_FREQUENCY,
                 );
+                // And what the two aprons will actually take. A rival that
+                // plans a schedule an airport has no room for would have it
+                // refused later and never learn why - the candidate has to be
+                // scored on the frequency it can really fly.
+                let frequency =
+                    crate::slots::frequency_that_fits(world, content, from_id, to, frequency);
                 // A sector too long for even one round trip a day would need a
-                // second aircraft; rivals do not do that yet, so they pass.
+                // second aircraft, and a pair whose airports are full is not a
+                // candidate at all. Either way, pass.
                 if frequency == 0 {
                     continue;
                 }

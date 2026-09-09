@@ -34,6 +34,11 @@ pub struct Snapshot {
     /// Aircraft on the ground for want of a crew. The number that tells the
     /// player the payroll is not merely expensive but binding.
     pub uncrewed_aircraft: u32,
+    /// Airport capacity, for every airport in the catalogue. Twenty-four
+    /// entries, so it rides along rather than needing a request of its own -
+    /// and the route dialogue needs it before the player picks a pair, not
+    /// after.
+    pub airports: Vec<AirportSlotView>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -59,6 +64,21 @@ pub struct CompetitorView {
     /// a hundred and sixty entries into every snapshot, at up to sixteen
     /// snapshots a second, to answer a question that is one integer wide.
     pub contested_routes: u32,
+}
+
+/// What one airport's apron looks like today.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct AirportSlotView {
+    pub code: String,
+    /// Movements a day the airport can handle, departures and arrivals
+    /// counted separately.
+    pub capacity: u32,
+    /// Movements every airline is using, the player included.
+    pub used: u32,
+    /// Of those, the player's own.
+    pub mine: u32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -268,6 +288,22 @@ impl Snapshot {
                 .collect()
             },
             uncrewed_aircraft: crate::staff::uncrewed(world),
+            airports: {
+                let used = crate::slots::usage(world);
+                let mine = crate::slots::player_usage(world);
+                content
+                    .airports()
+                    .map(|airport| {
+                        let id = crate::ids::AirportId::new(&airport.code);
+                        AirportSlotView {
+                            code: airport.code.clone(),
+                            capacity: airport.daily_slots,
+                            used: used.get(&id).copied().unwrap_or(0),
+                            mine: mine.get(&id).copied().unwrap_or(0),
+                        }
+                    })
+                    .collect()
+            },
             routes: world
                 .routes
                 .iter()

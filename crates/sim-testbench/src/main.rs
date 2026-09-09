@@ -396,6 +396,40 @@ fn main() {
             .collect();
         println!("{:<20} {}", airline.name, pairs.join(" "));
     }
+    // Airport capacity. Slots only mean anything if the busiest airports
+    // actually run out; printing the top of the list is how the numbers in
+    // content/airports.json get set against something rather than guessed.
+    println!();
+    println!(
+        "{:<8} {:>9} {:>9} {:>8}  of which the player",
+        "airport", "used", "capacity", "load"
+    );
+    let used = sim_core::slots::usage(sim.world());
+    let mine = sim_core::slots::player_usage(sim.world());
+    let mut rows: Vec<(String, u32, u32, u32)> = used
+        .iter()
+        .map(|(airport, count)| {
+            (
+                airport.to_string(),
+                *count,
+                sim_core::slots::capacity(sim.content(), *airport),
+                mine.get(airport).copied().unwrap_or(0),
+            )
+        })
+        .collect();
+    rows.sort_by(|a, b| {
+        let la = a.1 as f64 / a.2.max(1) as f64;
+        let lb = b.1 as f64 / b.2.max(1) as f64;
+        lb.total_cmp(&la)
+    });
+    for (airport, count, cap, player) in rows.iter().take(10) {
+        println!(
+            "{airport:<8} {count:>9} {cap:>9} {:>7.0}%  {player}",
+            *count as f64 / (*cap).max(1) as f64 * 100.0
+        );
+    }
+
+    println!();
     println!("contested routes (marked *): {contested}");
     println!(
         "days the player faced a rival on one of its pairs: {contested_days} of {total_days} (peak {peak_rivals} rivals)"

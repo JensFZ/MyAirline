@@ -19,6 +19,7 @@ pub mod rng;
 pub mod save;
 pub mod sim;
 pub mod slot;
+pub mod slots;
 pub mod staff;
 pub mod snapshot;
 pub mod time;

@@ -140,6 +140,24 @@ impl Sim {
                     });
                 }
                 let id = self.route_id(&route_id)?;
+                let route = &self.world.routes[id];
+                // The route's own movements come out of the count first, so
+                // raising a frequency is checked against what it would newly
+                // need rather than against itself.
+                if let Some((airport, needed, available)) = crate::slots::blocking_airport(
+                    &self.world,
+                    &self.content,
+                    route.origin,
+                    route.destination,
+                    daily_frequency,
+                    Some(id),
+                ) {
+                    return Err(Rejection::NoSlots {
+                        airport: airport.to_string(),
+                        needed,
+                        available,
+                    });
+                }
                 self.world.routes[id].daily_frequency = daily_frequency;
                 self.replan_market();
                 Ok(())
@@ -326,9 +344,29 @@ impl Sim {
                 code: destination.to_string(),
             })?;
 
+        // Both ends have to have room. Refused rather than silently capped:
+        // a player who asked for four round trips and got two would find out
+        // from the revenue, which is the wrong way to learn about an apron.
+        let origin_id = AirportId::new(&from.code);
+        let destination_id = AirportId::new(&to.code);
+        if let Some((airport, needed, available)) = crate::slots::blocking_airport(
+            &self.world,
+            &self.content,
+            origin_id,
+            destination_id,
+            daily_frequency,
+            None,
+        ) {
+            return Err(Rejection::NoSlots {
+                airport: airport.to_string(),
+                needed,
+                available,
+            });
+        }
+
         let route = Route {
-            origin: AirportId::new(&from.code),
-            destination: AirportId::new(&to.code),
+            origin: origin_id,
+            destination: destination_id,
             distance_km: distance_km(from, to),
             price: Money::from_f64(price),
             daily_frequency,

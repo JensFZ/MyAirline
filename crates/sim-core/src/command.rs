@@ -96,6 +96,13 @@ pub enum Rejection {
     CreditLimitExceeded { limit: f64 },
     #[error("nothing to repay")]
     NoDebt,
+    #[error("{airport} is full: needs {needed} movements, {available} free")]
+    #[serde(rename_all = "camelCase")]
+    NoSlots {
+        airport: String,
+        needed: u32,
+        available: u32,
+    },
     #[error("unknown staff role: {role}")]
     #[serde(rename_all = "camelCase")]
     UnknownRole { role: String },

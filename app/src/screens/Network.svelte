@@ -30,6 +30,28 @@
   const airports = $derived(game.catalog?.airports ?? []);
   const selected = $derived(routes.find((r) => r.id === selectedId) ?? null);
 
+  /* Airport capacity. A round trip takes two movements at each end - one
+   * departure and one arrival - so the form can say whether the schedule fits
+   * before the player commits to it, rather than after the core refuses it. */
+  const slots = $derived(new Map((snap?.airports ?? []).map((a) => [a.code, a])));
+
+  function room(code: string): number {
+    const airport = slots.get(code.toUpperCase());
+    return airport ? airport.capacity - airport.used : 0;
+  }
+
+  const needed = $derived(frequency * 2);
+  const blocked = $derived.by(() => {
+    for (const code of [origin, destination]) {
+      const airport = slots.get(code.toUpperCase());
+      if (!airport) continue;
+      if (needed > airport.capacity - airport.used) {
+        return { code: airport.code, free: airport.capacity - airport.used };
+      }
+    }
+    return null;
+  });
+
   $effect(() => {
     // Default the origin to the home base the first time the catalog arrives.
     if (!origin && snap?.homeBase) origin = snap.homeBase;
@@ -82,12 +104,23 @@
           <input type="number" bind:value={price} min="1" max="100000" step="1" />
         </label>
         <label>
-          <Tooltip text="Umläufe pro Tag je zugewiesenem Flugzeug. Ein Umlauf sind zwei Flüge.">
+          <Tooltip text="Umläufe pro Tag je zugewiesenem Flugzeug. Ein Umlauf sind zwei Flüge, und jeder Flughafen zählt beide.">
             <span>Frequenz</span>
           </Tooltip>
           <input type="number" bind:value={frequency} min="1" max="24" />
         </label>
-        <button class="primary" type="submit">Eröffnen</button>
+        <button class="primary" type="submit" disabled={blocked !== null}>Eröffnen</button>
+        <p class="slots" class:full={blocked !== null}>
+          {#if blocked}
+            <b>{blocked.code} ist voll.</b>
+            {needed} Bewegungen nötig, {blocked.free} frei.
+          {:else if origin && destination}
+            Slots: {origin.toUpperCase()} {room(origin)} frei · {destination.toUpperCase()}
+            {room(destination)} frei · {needed} nötig
+          {:else}
+            Jeder Umlauf belegt zwei Bewegungen an beiden Flughäfen.
+          {/if}
+        </p>
         <datalist id="airports">
           {#each airports as airport (airport.code)}
             <option value={airport.code}>{airport.city} — {airport.name}</option>
@@ -227,6 +260,19 @@
     flex: 1;
     min-width: 0;
     min-height: 0;
+  }
+
+  /* Capacity is a hard refusal in the core, so the form has to say so before
+     the button is pressed rather than let the player find out from a toast. */
+  .slots {
+    grid-column: 1 / -1;
+    margin: 0;
+    font-size: var(--text-xs);
+    color: var(--fg-muted);
+  }
+
+  .slots.full {
+    color: var(--value-bad);
   }
 
   .table-wrap {

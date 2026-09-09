@@ -487,7 +487,9 @@ respectively, so neither has been run on a device yet.
 M2 is complete: hub, network, fleet, aircraft market, finance, the live map,
 and saves that survive closing the game.
 
-Not yet built: infrastructure, marketing, suppliers and the fuel market.
+Not yet built: infrastructure (gates, hangars — the lever that would let a
+player buy their way out of a slot constraint), marketing, suppliers and the
+fuel market.
 
 **M4 is met.** Rivals enter the player's markets and hold ground there — in the
 reference ten-year run the player shares one of its own pairs with a competitor
@@ -566,6 +568,56 @@ demand the player could never have carried. **Competition cannot discipline a
 monopolist who cannot serve the market anyway.** That is a sharper statement of
 the missing campaign arc than the previous one, and it points at capacity and
 slots rather than at the fare model.
+
+## Airport capacity
+
+The other half of the same problem, and the thing the payroll measurement
+pointed at: an airport was an infinite hole. Any number of airlines could pour
+any amount of frequency into it, so nothing on the map was scarce except
+passengers, and a hub was worth no more than the demand around it.
+
+Every airport now has a daily movement count. A round trip takes two movements
+at each end — the aircraft leaves and it comes back — and every airline draws
+on the same pool. Nothing is stored: usage is counted from the active network
+whenever it is asked for, the way the roster is.
+
+Opening a route or raising a frequency into a full airport is **refused, not
+quietly capped**. A player who asked for four round trips and got two would
+find out from the revenue, which is the wrong way to learn about an apron, so
+the refusal names the airport and the shortfall and the route form says whether
+the schedule fits before the button is pressed.
+
+Rivals plan against the same limit rather than discovering it: a candidate is
+scored on the frequency the two aprons will actually take.
+
+### Setting the numbers
+
+`daily_slots` is `20 + catchment × 2.1` — a floor plus a slope, so a small
+airport still handles a working day's movements and a large one has more room
+but not proportionally more, which is why big hubs are the ones that run out
+first in reality.
+
+The first attempt used a steeper slope and bound in the wrong places: Vienna
+and Hamburg full while Dubai and Frankfurt sat at 42 %. The testbench prints
+the ten busiest airports with their load, which is how that was caught and how
+the figures were set against something rather than guessed. In the reference
+ten-year run:
+
+| Airport | Used | Capacity | Load |
+|---|---:|---:|---:|
+| LOWW | 78 | 83 | 94 % |
+| LEBL | 68 | 129 | 53 % |
+| LGAV | 36 | 79 | 46 % |
+| … | | | |
+| EDDH | 20 | 56 | 36 % |
+
+One hub genuinely full, a plausible spread below it, and room at the player's
+own destinations.
+
+Contested days went from 1736 to **747 of 3650** when capacity arrived, and
+that is the mechanic rather than a regression: an airport has finite room, so
+not every airline that wants a pair can have it. It is still four times the 173
+the campaign started from.
 
 ### What the economy still does
 
