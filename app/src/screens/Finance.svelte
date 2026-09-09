@@ -84,6 +84,7 @@
       { key: 'Treibstoff', value: current.fuel, color: 'var(--value-poor)' },
       { key: 'Crew (Flugstunden)', value: current.crew, color: 'var(--link)' },
       { key: 'Gehälter', value: current.staff, color: 'var(--value-great)' },
+      { key: 'Gates', value: current.gates, color: 'var(--highlight)' },
       { key: 'Flughafengebühren', value: current.fees, color: 'var(--value-ok)' },
       { key: 'Wartung', value: current.maintenance, color: 'var(--value-bad)' },
     ].map((part) => ({ ...part, share: part.value / current.expenses }));
@@ -202,6 +203,8 @@
           <dd class="num negative">{money(-current.crew)}</dd>
           <dt class="indent">Gehälter</dt>
           <dd class="num negative">{money(-current.staff)}</dd>
+          <dt class="indent">Gates</dt>
+          <dd class="num negative">{money(-current.gates)}</dd>
           <dt class="indent">Flughafengebühren</dt>
           <dd class="num negative">{money(-current.fees)}</dd>
           <dt class="indent">Wartung</dt>

@@ -16,4 +16,17 @@ used: number,
 /**
  * Of those, the player's own.
  */
-mine: number, };
+mine: number, 
+/**
+ * Gates the player holds here, and the movements they reserve.
+ */
+gates: number, reserved: number, 
+/**
+ * Gates still on offer. Zero once the airport is spoken for - a gate
+ * cannot be leased out from under an airline that is already flying.
+ */
+leasable: number, 
+/**
+ * What one more gate would cost to take on, and to hold for a day.
+ */
+gateSetupCost: number, gateDailyCost: number, };

@@ -12,7 +12,11 @@ days: number, revenue: number, fuel: number, crew: number, fees: number, mainten
  * Salaries, plus what recruitment and severance cost over the window.
  * The one operating line that is owed on a day nothing flies.
  */
-staff: number, expenses: number, profit: number, 
+staff: number, 
+/**
+ * Gate leases and what taking them on cost.
+ */
+gates: number, expenses: number, profit: number, 
 /**
  * Net fleet investment. Not part of `profit`; shown on its own line.
  */

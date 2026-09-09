@@ -207,6 +207,8 @@ impl Sim {
                 }
                 Ok(())
             }
+            Command::LeaseGates { airport, count } => self.lease_gates(&airport, count),
+            Command::ReleaseGates { airport, count } => self.release_gates(&airport, count),
             Command::HireStaff { role, count } => self.hire_staff(&role, count),
             Command::FireStaff { role, count } => self.fire_staff(&role, count),
             Command::TakeLoan { amount } => {
@@ -378,6 +380,74 @@ impl Sim {
         };
         self.world.routes.insert(route);
         self.replan_market();
+        Ok(())
+    }
+
+    fn lease_gates(&mut self, airport: &str, count: u32) -> Result<(), Rejection> {
+        if count == 0 {
+            return Err(Rejection::OutOfRange {
+                what: "count".into(),
+            });
+        }
+        let def = self
+            .content
+            .airport(&airport.to_ascii_uppercase())
+            .ok_or_else(|| Rejection::UnknownAirport {
+                code: airport.to_string(),
+            })?;
+        let catchment = def.catchment;
+        let id = AirportId::new(&def.code);
+        let code = def.code.clone();
+
+        let available = crate::slots::leasable_gates(&self.world, &self.content, id);
+        if count > available {
+            return Err(Rejection::NoGatesAvailable {
+                airport: code,
+                available,
+            });
+        }
+
+        let cost = Money::from_f64(self.content.economy.gates.setup_cost(catchment) * count as f64);
+        if cost > self.world.airline.cash {
+            return Err(Rejection::InsufficientFunds {
+                needed: cost.units(),
+                available: self.world.airline.cash.units(),
+            });
+        }
+        self.world.airline.cash -= cost;
+        self.world.today.gate_cost += cost;
+        *self.world.airline.gates.entry(id).or_insert(0) += count;
+        Ok(())
+    }
+
+    fn release_gates(&mut self, airport: &str, count: u32) -> Result<(), Rejection> {
+        if count == 0 {
+            return Err(Rejection::OutOfRange {
+                what: "count".into(),
+            });
+        }
+        let def = self
+            .content
+            .airport(&airport.to_ascii_uppercase())
+            .ok_or_else(|| Rejection::UnknownAirport {
+                code: airport.to_string(),
+            })?;
+        let id = AirportId::new(&def.code);
+        let held = self.world.airline.gates.get(&id).copied().unwrap_or(0);
+        if count > held {
+            return Err(Rejection::NotThatManyGates {
+                airport: def.code.clone(),
+                held,
+            });
+        }
+        // No refund. Giving a gate back stops the lease and nothing more,
+        // which is what makes taking one on a commitment rather than a
+        // reversible click.
+        if held == count {
+            self.world.airline.gates.remove(&id);
+        } else {
+            self.world.airline.gates.insert(id, held - count);
+        }
         Ok(())
     }
 
@@ -809,6 +879,12 @@ impl Sim {
         }
         self.world.airline.cash -= upkeep;
         self.world.today.maintenance_cost += upkeep;
+
+        // Gate leases, owed on the same terms as wages: the room is held
+        // whether it was used today or not.
+        let gates = crate::slots::daily_gate_cost(&self.world, &self.content);
+        self.world.airline.cash -= gates;
+        self.world.today.gate_cost += gates;
 
         // Salaries. Owed whether anything flew or not - that is the whole
         // point of the line, and the reason an idle fleet is now expensive

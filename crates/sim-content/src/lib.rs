@@ -110,6 +110,34 @@ pub struct StaffSalaries {
     pub ground: f64,
 }
 
+/// Gates: the only way an airline can do anything about a full airport.
+///
+/// A gate does not create capacity - nobody builds a runway by leasing a
+/// stand. It reserves movements the airport already has, so rivals cannot take
+/// them first. That is why it costs money on a day it carries nobody: what is
+/// being bought is the room to grow later.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GateParams {
+    /// Movements a day one gate reserves.
+    pub movements_per_gate: u32,
+    /// A gate at a large airport costs more to take on and more to hold, which
+    /// is what stops the answer from always being "lease everywhere".
+    pub setup_cost_base: f64,
+    pub setup_cost_per_catchment: f64,
+    pub daily_lease_base: f64,
+    pub daily_lease_per_catchment: f64,
+}
+
+impl GateParams {
+    pub fn setup_cost(&self, catchment: f32) -> f64 {
+        self.setup_cost_base + self.setup_cost_per_catchment * catchment as f64
+    }
+
+    pub fn daily_lease(&self, catchment: f32) -> f64 {
+        self.daily_lease_base + self.daily_lease_per_catchment * catchment as f64
+    }
+}
+
 /// Tunable numbers the economy model reads. Kept out of the code so balancing
 /// is a data change reviewed on its own.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -149,6 +177,9 @@ pub struct EconomyParams {
 
     /// Everything about people. See `sim_econ::staff`.
     pub staff: StaffParams,
+
+    /// Gates, the lever against a full airport.
+    pub gates: GateParams,
 
     /// Annual interest an airline with no debt pays.
     pub loan_base_rate: f64,

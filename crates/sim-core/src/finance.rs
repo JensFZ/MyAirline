@@ -77,6 +77,8 @@ pub struct PeriodView {
     /// Salaries, plus what recruitment and severance cost over the window.
     /// The one operating line that is owed on a day nothing flies.
     pub staff: f64,
+    /// Gate leases and what taking them on cost.
+    pub gates: f64,
     pub expenses: f64,
     pub profit: f64,
     /// Net fleet investment. Not part of `profit`; shown on its own line.
@@ -105,6 +107,7 @@ impl PeriodView {
             fees: 0.0,
             maintenance: 0.0,
             staff: 0.0,
+            gates: 0.0,
             expenses: 0.0,
             profit: 0.0,
             capex: 0.0,
@@ -123,6 +126,7 @@ impl PeriodView {
         let mut fees = Money::ZERO;
         let mut maintenance = Money::ZERO;
         let mut staff = Money::ZERO;
+        let mut gates = Money::ZERO;
         let mut capex = Money::ZERO;
         let mut interest = Money::ZERO;
 
@@ -133,6 +137,7 @@ impl PeriodView {
             fees += day.airport_fees;
             maintenance += day.maintenance_cost;
             staff += day.staff_cost;
+            gates += day.gate_cost;
             capex += day.capex();
             interest += day.interest_paid;
             view.passengers += day.passengers;
@@ -140,13 +145,14 @@ impl PeriodView {
             view.flights += day.flights_completed;
         }
 
-        let expenses = fuel + crew + fees + maintenance + staff;
+        let expenses = fuel + crew + fees + maintenance + staff + gates;
         view.revenue = revenue.units();
         view.fuel = fuel.units();
         view.crew = crew.units();
         view.fees = fees.units();
         view.maintenance = maintenance.units();
         view.staff = staff.units();
+        view.gates = gates.units();
         view.expenses = expenses.units();
         view.profit = (revenue - expenses).units();
         view.capex = capex.units();
@@ -305,7 +311,8 @@ mod tests {
                 + report.month.crew
                 + report.month.fees
                 + report.month.maintenance
-                + report.month.staff;
+                + report.month.staff
+                + report.month.gates;
         assert!(
             (parts - report.month.expenses).abs() < 0.01,
             "breakdown {parts} does not match total {}",

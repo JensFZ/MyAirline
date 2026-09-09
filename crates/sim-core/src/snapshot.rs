@@ -79,6 +79,15 @@ pub struct AirportSlotView {
     pub used: u32,
     /// Of those, the player's own.
     pub mine: u32,
+    /// Gates the player holds here, and the movements they reserve.
+    pub gates: u32,
+    pub reserved: u32,
+    /// Gates still on offer. Zero once the airport is spoken for - a gate
+    /// cannot be leased out from under an airline that is already flying.
+    pub leasable: u32,
+    /// What one more gate would cost to take on, and to hold for a day.
+    pub gate_setup_cost: f64,
+    pub gate_daily_cost: f64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -300,6 +309,11 @@ impl Snapshot {
                             capacity: airport.daily_slots,
                             used: used.get(&id).copied().unwrap_or(0),
                             mine: mine.get(&id).copied().unwrap_or(0),
+                            gates: world.airline.gates.get(&id).copied().unwrap_or(0),
+                            reserved: crate::slots::leased(world, content, id),
+                            leasable: crate::slots::leasable_gates(world, content, id),
+                            gate_setup_cost: content.economy.gates.setup_cost(airport.catchment),
+                            gate_daily_cost: content.economy.gates.daily_lease(airport.catchment),
                         }
                     })
                     .collect()

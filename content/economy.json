@@ -61,5 +61,12 @@
     "severance_days": 45.0,
     "understaffed_reputation_penalty": 12.0,
     "technician_condition_relief": 0.35
+  },
+  "gates": {
+    "movements_per_gate": 6,
+    "setup_cost_per_catchment": 46000.0,
+    "setup_cost_base": 900000.0,
+    "daily_lease_per_catchment": 62.0,
+    "daily_lease_base": 900.0
   }
 }

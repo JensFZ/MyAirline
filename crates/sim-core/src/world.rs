@@ -2,6 +2,8 @@
 //! nowhere else; immutable game content (airports, aircraft types, demand
 //! parameters) is loaded separately and only referenced from here.
 
+use std::collections::BTreeMap;
+
 use crate::ids::{AircraftId, AirportId, RouteId};
 use crate::money::Money;
 use crate::rng::Rngs;
@@ -42,6 +44,13 @@ pub struct Airline {
     /// to be, what they cost and what happens when there are too few are all
     /// derived from the fleet and the content - see `sim_econ::staff`.
     pub staff: Staff,
+    /// Gates held, by airport. A gate reserves movements the airport already
+    /// has so a rival cannot take them; see `crate::slots`.
+    ///
+    /// A `BTreeMap` rather than a `HashMap` because it is serialised into the
+    /// save and iterated when costs are booked, and both have to come out in
+    /// the same order every run.
+    pub gates: BTreeMap<AirportId, u32>,
 }
 
 /// People on the books.
@@ -168,6 +177,9 @@ pub struct DayLedger {
     pub crew_cost: Money,
     pub airport_fees: Money,
     pub maintenance_cost: Money,
+    /// Gate leases. Owed whether the gate is used or not - that is what makes
+    /// holding capacity a decision rather than free insurance.
+    pub gate_cost: Money,
     /// Salaries. The one operating line that is owed whether the fleet flies
     /// or not, which is what gives the airline a result to earn rather than
     /// only a margin to collect.
@@ -194,7 +206,12 @@ pub struct DayLedger {
 
 impl DayLedger {
     pub fn expenses(&self) -> Money {
-        self.fuel_cost + self.crew_cost + self.airport_fees + self.maintenance_cost + self.staff_cost
+        self.fuel_cost
+            + self.crew_cost
+            + self.airport_fees
+            + self.maintenance_cost
+            + self.staff_cost
+            + self.gate_cost
     }
 
     /// Operating result: what the airline earned by flying, before
@@ -308,6 +325,7 @@ impl World {
                 // Hired by `new_campaign` once the starter fleet exists, so
                 // the opening roster matches what there is to fly.
                 staff: Staff::default(),
+                gates: BTreeMap::new(),
             },
             aircraft: SlotMap::with_key(),
             routes: SlotMap::with_key(),

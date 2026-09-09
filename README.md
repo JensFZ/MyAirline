@@ -487,9 +487,10 @@ respectively, so neither has been run on a device yet.
 M2 is complete: hub, network, fleet, aircraft market, finance, the live map,
 and saves that survive closing the game.
 
-Not yet built: infrastructure (gates, hangars — the lever that would let a
-player buy their way out of a slot constraint), marketing, suppliers and the
-fuel market.
+Not yet built: hangars and the rest of the infrastructure list, marketing,
+suppliers and the fuel market. Rivals do not lease gates yet — only the player
+can reserve capacity, which is a real asymmetry and the first thing to fix if
+gates turn out to matter.
 
 **M4 is met.** Rivals enter the player's markets and hold ground there — in the
 reference ten-year run the player shares one of its own pairs with a competitor
@@ -618,6 +619,30 @@ Contested days went from 1736 to **747 of 3650** when capacity arrived, and
 that is the mechanic rather than a regression: an airport has finite room, so
 not every airline that wants a pair can have it. It is still four times the 173
 the campaign started from.
+
+### Gates: the one thing an airline can do about it
+
+A gate reserves movements the airport already has, so a rival cannot take them
+first. It **creates no capacity** — nobody builds a runway by leasing a stand —
+and it cannot be leased out from under an airline that is already flying. At a
+full airport there is nothing on offer.
+
+That is the honest shape of the lever, and the **Flughäfen** screen says so
+rather than implying a full airport can be bought into: it rewards securing
+room before it runs out and does nothing once it has.
+
+It costs money twice — once to take on, scaled by the airport's catchment, and
+every day thereafter whether the gate carried anyone or not. Together with
+wages that is now two operating lines that survive an idle fleet.
+
+Adding gates does not move the reference run at all: without a lease,
+`free_for_rivals` reduces to exactly the previous arithmetic, and the ten-year
+figures are unchanged to the digit. The mechanic is covered by tests instead —
+that a gate takes exactly the reserved movements away from the rivals, that it
+invents no capacity, that using reserved room does not take a second bite, that
+a full airport offers none, and that giving one back stops the lease without
+refunding the setup. The reference player never congests its own hub, so there
+is nothing to measure there and the README does not pretend otherwise.
 
 ### What the economy still does
 

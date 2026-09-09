@@ -20,6 +20,7 @@
   import Finance from './screens/Finance.svelte';
   import Competition from './screens/Competition.svelte';
   import Staff from './screens/Staff.svelte';
+  import Airports from './screens/Airports.svelte';
   import SaveDialog from './screens/SaveDialog.svelte';
   import LiveView from './live/LiveView.svelte';
   import Icon from './lib/art/Icon.svelte';
@@ -41,6 +42,7 @@
     { id: 'network', label: 'Streckennetz', icon: 'network', group: 'betrieb' },
     { id: 'fleet', label: 'Flotte', icon: 'fleet', group: 'betrieb' },
     { id: 'staff', label: 'Personal', icon: 'passengers', group: 'betrieb' },
+    { id: 'airports', label: 'Flughäfen', icon: 'airport', group: 'betrieb' },
     { id: 'market', label: 'Flugzeugmarkt', icon: 'market', group: 'wirtschaft' },
     { id: 'competition', label: 'Konkurrenz', icon: 'credit', group: 'wirtschaft' },
     { id: 'finance', label: 'Finanzen', icon: 'finance', group: 'wirtschaft' },
@@ -189,6 +191,8 @@
           <Network {game} />
         {:else if game.screen === 'market'}
           <Market {game} />
+        {:else if game.screen === 'airports'}
+          <Airports {game} />
         {:else if game.screen === 'staff'}
           <Staff {game} />
         {:else if game.screen === 'competition'}

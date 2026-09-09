@@ -56,6 +56,15 @@ pub enum Command {
     #[serde(rename_all = "camelCase")]
     FireStaff { role: String, count: u32 },
 
+    /// Takes on gates at an airport, reserving movements a rival then cannot
+    /// use. Paid for once up front and leased daily thereafter.
+    #[serde(rename_all = "camelCase")]
+    LeaseGates { airport: String, count: u32 },
+    /// Gives gates back. The setup cost is not refunded - that is what makes
+    /// taking them on a commitment.
+    #[serde(rename_all = "camelCase")]
+    ReleaseGates { airport: String, count: u32 },
+
     /// Borrows against the fleet. The rate depends on how much of it is
     /// already mortgaged.
     #[serde(rename_all = "camelCase")]
@@ -103,6 +112,12 @@ pub enum Rejection {
         needed: u32,
         available: u32,
     },
+    #[error("{airport} has no spare capacity to lease: {available} gates free")]
+    #[serde(rename_all = "camelCase")]
+    NoGatesAvailable { airport: String, available: u32 },
+    #[error("only {held} gates held at {airport}")]
+    #[serde(rename_all = "camelCase")]
+    NotThatManyGates { airport: String, held: u32 },
     #[error("unknown staff role: {role}")]
     #[serde(rename_all = "camelCase")]
     UnknownRole { role: String },
