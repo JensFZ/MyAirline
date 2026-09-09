@@ -110,9 +110,21 @@ test('every icon draws something', () => {
 });
 
 test('every navigation target has an icon', () => {
-  // The five screens the shell can show. Kept here rather than imported from
-  // App.svelte, which the Node runner cannot load.
-  for (const name of ['hub', 'network', 'fleet', 'market', 'finance'] as const) {
+  // The screens the shell can show. Kept here rather than imported from
+  // App.svelte, which the Node runner cannot load - so it has to be updated by
+  // hand when a screen is added, which is the point: a new nav entry without an
+  // icon renders as a hole.
+  for (const name of [
+    'hub',
+    'network',
+    'fleet',
+    'passengers',
+    'airport',
+    'market',
+    'marketing',
+    'credit',
+    'finance',
+  ] as const) {
     assert.ok(name in icons, `no icon for ${name}`);
   }
 });

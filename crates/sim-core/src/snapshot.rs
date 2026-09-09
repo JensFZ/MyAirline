@@ -21,6 +21,14 @@ pub struct Snapshot {
     pub airline_name: String,
     pub cash: f64,
     pub reputation: f32,
+    /// 0..=100, and what it costs to keep it there. `brand_target` is where
+    /// the current budget leads, which is the number that makes the budget a
+    /// decision rather than a guess.
+    pub brand: f32,
+    pub brand_target: f32,
+    pub marketing_budget: f64,
+    /// Daily spend that would buy half of what money can buy, at this size.
+    pub marketing_reach_cost: f64,
     pub home_base: String,
     pub today: LedgerView,
     pub aircraft: Vec<AircraftView>,
@@ -50,6 +58,10 @@ pub struct CompetitorView {
     pub personality: String,
     pub base: String,
     pub reputation: f32,
+    /// What this airline has advertised its way to. Worth sending: a rival
+    /// that is better known than the player is a reason the player is losing
+    /// passengers without losing on price.
+    pub brand: f32,
     pub routes: u32,
     pub passengers_yesterday: u32,
     /// 0..=1 of yesterday's passengers across every airline, the player
@@ -192,6 +204,10 @@ impl Snapshot {
             airline_name: world.airline.name.clone(),
             cash: world.airline.cash.units(),
             reputation: world.airline.reputation,
+            brand: world.airline.brand,
+            brand_target: crate::marketing::target(world, content),
+            marketing_budget: world.airline.marketing_budget.units(),
+            marketing_reach_cost: crate::marketing::reach_cost(world, content),
             home_base: world.airline.home_base.to_string(),
             today: LedgerView {
                 revenue: world.today.revenue.units(),
@@ -266,6 +282,7 @@ impl Snapshot {
                         personality: c.personality.label().to_string(),
                         base: c.base.to_string(),
                         reputation: c.reputation,
+                        brand: c.brand,
                         routes: c.routes.len() as u32,
                         passengers_yesterday: c.passengers_yesterday,
                         market_share: if total == 0 {

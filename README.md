@@ -487,8 +487,7 @@ respectively, so neither has been run on a device yet.
 M2 is complete: hub, network, fleet, aircraft market, finance, the live map,
 and saves that survive closing the game.
 
-Not yet built: marketing, suppliers and the fuel market, the charter market
-and events. Rivals lease gates on the same terms the player does; they still do
+Not yet built: suppliers and the fuel market, the charter market and events. Rivals lease gates on the same terms the player does; they still do
 not build hangars, and the reason is measured rather than assumed — see
 *Hangars for rivals: what stopped it* below.
 
@@ -643,6 +642,75 @@ invents no capacity, that using reserved room does not take a second bite, that
 a full airport offers none, and that giving one back stops the lease without
 refunding the setup. The reference player never congests its own hub, so there
 is nothing to measure there and the README does not pretend otherwise.
+
+### Marketing
+
+Reputation is what flying with an airline is actually like. It is earned out of
+full aircraft and enough ground staff, it moves at 2 % a day, and no amount of
+money touches it. A **brand** is the other half — whether anybody thinks of the
+airline when they book — and that is exactly what money buys.
+
+Three properties keep the budget a decision rather than a slider that prints
+passengers:
+
+- **It decays.** Brand is a stock. The budget does not buy a level, it pulls
+  the stock toward the level it sustains, at the same rate in both directions.
+  Stop paying and it drains away over the same weeks it took to build.
+- **It saturates.** `spend / (spend + reach)`, so the first currency unit is
+  worth far more than the thousandth.
+- **The reach it has to buy grows with the airline.** `reach` scales with the
+  seats on sale, because an airline selling ten times as many is talking to ten
+  times as many people. Without that, a large airline would buy a national
+  brand at regional prices.
+
+And a full brand is worth about a third of what the span of reputation is
+worth: money buys being known, not being good.
+
+The size it advertises against is the seats it has **on sale**, not the seats
+it managed to fly. Measuring the day's traffic would have made parking the
+fleet the cheapest way to build a brand, which is the sort of hole a player
+finds long before a designer does; `grounding_the_fleet_does_not_make_advertising_cheaper`
+holds it shut.
+
+**What a budget buys** (`--ads`, budgets quoted as multiples of the reach cost,
+which is the only way the figure means the same thing for a regional and a
+network):
+
+| × reach | Budget/day | Brand | Pax/yr | Load | Result/yr | vs no ads |
+|---:|---:|---:|---:|---:|---:|---:|
+| 0 | 0 | 0 | 189 795 | 93.1 % | 9 005 901 | — |
+| 0.5 | 536 | 33 | 193 141 | 94.8 % | 9 154 925 | **+149 025** |
+| 1 | 1 072 | 50 | 194 436 | 95.4 % | 9 092 545 | +86 644 |
+| 2 | 2 144 | 67 | 195 550 | 95.9 % | 8 815 971 | −189 930 |
+| 4 | 4 288 | 80 | 196 304 | 96.3 % | 8 111 049 | −894 852 |
+
+An interior optimum at about half the reach cost, and real money burned past
+it. That is the shape a lever should have — it punishes neglect and excess in
+the same table.
+
+**And where it does not pay.** Run the same curve with a second crewed aircraft
+and every row is negative, because the airline is at 96.6 % load before it
+spends anything: advertising into a full aeroplane can only win back the last
+few rows. The scripted player is capacity-constrained on both its pairs, which
+is the same structural finding the payroll and slot work ran into from the
+other side. Advertising pays where there are empty seats, and this scenario
+barely has any.
+
+**The rivals advertise too**, from the start, as a share of turnover set by
+what they are — and it gives the four personalities a visible signature they
+did not have before:
+
+| Profile | Share of turnover | Brand after ten years |
+|---|---:|---:|
+| Premium | 3.0 % | 79, 79 |
+| Expansionist | 2.0 % | 75, 77 |
+| RegionalIncumbent | 1.5 % | 66, 58 |
+| LowCost | 0.5 % | 46, 25 |
+
+A share of revenue is self-limiting in a way a fixed cost is not, so it cannot
+bankrupt an airline and does not have to enter the route ranking — which is why
+this one did not repeat the bankruptcy the payroll work caused. Eight of eight
+rivals still trading, 128 city pairs served against 124 before.
 
 ### The rivals hold gates too
 

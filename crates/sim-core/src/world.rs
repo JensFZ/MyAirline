@@ -38,6 +38,13 @@ pub struct Airline {
     pub cash: Money,
     /// 0..=100. Drives the demand model's preference term.
     pub reputation: f32,
+    /// 0..=100. What advertising has bought - see `crate::marketing`. Stored
+    /// beside reputation and never confused with it: one is what flying with
+    /// the airline is like, the other is whether anybody thought of it.
+    pub brand: f32,
+    /// What the airline spends on advertising a day. A standing order, not a
+    /// purchase: it is owed every day until the player changes it.
+    pub marketing_budget: Money,
     pub home_base: AirportId,
     pub loans: Vec<Loan>,
     /// Headcount by role. Only the numbers are stored: what they are required
@@ -197,6 +204,9 @@ pub struct DayLedger {
     /// what it saves on the work, and one line containing both could never
     /// answer it.
     pub hangar_cost: Money,
+    /// Advertising. The purest of the standing costs: it buys no aircraft, no
+    /// room and no people, only the chance of being thought of.
+    pub marketing_cost: Money,
     /// Salaries. The one operating line that is owed whether the fleet flies
     /// or not, which is what gives the airline a result to earn rather than
     /// only a margin to collect.
@@ -230,6 +240,7 @@ impl DayLedger {
             + self.staff_cost
             + self.gate_cost
             + self.hangar_cost
+            + self.marketing_cost
     }
 
     /// Operating result: what the airline earned by flying, before
@@ -300,6 +311,9 @@ pub struct Competitor {
     pub base: AirportId,
     /// 0..=100, moves with load factor exactly as the player's does.
     pub reputation: f32,
+    /// 0..=100, bought exactly as the player's is. A rival that could not
+    /// advertise would hand the player a lever nobody else had.
+    pub brand: f32,
     pub cash: Money,
     pub loans: Vec<Loan>,
     pub routes: Vec<AiRoute>,
@@ -343,6 +357,8 @@ impl World {
                 // system nothing to do.
                 cash: Money::from_units(60_000_000),
                 reputation: 50.0,
+                brand: 0.0,
+                marketing_budget: Money::ZERO,
                 home_base,
                 loans: Vec::new(),
                 // Hired by `new_campaign` once the starter fleet exists, so

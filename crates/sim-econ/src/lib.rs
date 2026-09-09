@@ -25,6 +25,10 @@ pub struct Offer {
     pub seats: u32,
     /// 0..=100.
     pub reputation: f32,
+    /// 0..=100. What the airline has bought its way into people's heads with -
+    /// see `marketing`. Kept apart from reputation because the two are earned
+    /// in completely different ways and decay at completely different speeds.
+    pub brand: f32,
     /// Daily departures. Frequency is worth real utility, which is why three
     /// narrow-bodies beat one wide-body offering the same seats.
     pub frequency: u32,
@@ -126,10 +130,11 @@ pub fn allocate_passengers(
             .map(|offer| {
                 let price_term = elasticity * (offer.price.max(1.0) / reference_fare).ln();
                 let reputation_term = (offer.reputation as f64 - 50.0) / 55.0;
+                let brand_term = marketing::brand_utility(offer.brand, params);
                 // Diminishing returns: 1 to 2 daily matters far more than 6 to 7.
                 let frequency_term = 0.30 * (offer.frequency.max(1) as f64).ln();
                 let business_bonus = if segment == "business" { 0.25 } else { 0.0 };
-                price_term + reputation_term + frequency_term + business_bonus + 0.55
+                price_term + reputation_term + brand_term + frequency_term + business_bonus + 0.55
             })
             .collect();
 
@@ -144,6 +149,62 @@ pub fn allocate_passengers(
         .zip(captured)
         .map(|(offer, pax)| (pax.round().max(0.0) as u32).min(offer.seats))
         .collect()
+}
+
+/// Advertising.
+///
+/// Reputation is what flying with an airline is actually like: it is earned
+/// slowly, out of full aircraft and enough ground staff, and it cannot be
+/// bought. A brand is the other half - whether anybody thinks of the airline
+/// when they book at all - and that is exactly what money buys.
+///
+/// Three properties keep it a decision rather than a slider that prints
+/// passengers:
+///
+/// * **It decays.** Brand is a stock, not a purchase. Stop paying and it
+///   drains back toward what the current budget supports, at the same rate it
+///   built up.
+/// * **It saturates.** Doubling the budget does not double the brand: spend
+///   buys reach, and reach runs out. The curve is `s / (s + h)`, so the first
+///   currency unit is worth far more than the thousandth.
+/// * **The reach it has to buy grows with the airline.** `h` scales with the
+///   seats on sale, because an airline selling ten times as many of them is
+///   talking to ten times as many people. Without that, a large airline would
+///   get a national brand for the price of a regional one.
+///
+/// It cannot substitute for being good, only for being known: a full brand is
+/// worth about a third of what the span of reputation is worth.
+pub mod marketing {
+    use sim_content::MarketingParams;
+
+    /// Daily spend that buys half of what money can buy, for an airline of
+    /// this size.
+    pub fn reach_cost(daily_seats: u32, params: &MarketingParams) -> f64 {
+        params.minimum_reach_cost + params.reach_cost_per_seat * daily_seats as f64
+    }
+
+    /// The brand a budget sustains, 0..=100. Where the stock ends up if this
+    /// is spent every day for long enough.
+    pub fn brand_target(daily_spend: f64, daily_seats: u32, params: &MarketingParams) -> f32 {
+        let spend = daily_spend.max(0.0);
+        if spend <= 0.0 {
+            return 0.0;
+        }
+        let half = reach_cost(daily_seats, params).max(1.0);
+        (100.0 * spend / (spend + half)) as f32
+    }
+
+    /// One day of movement toward that level. The same rate in both
+    /// directions: a brand is as easy to lose as it was to build, which is
+    /// what stops a campaign from being a one-off purchase.
+    pub fn brand_step(brand: f32, target: f32, params: &MarketingParams) -> f32 {
+        (brand + (target - brand) * params.response_rate).clamp(0.0, 100.0)
+    }
+
+    /// What that brand is worth in the choice model.
+    pub fn brand_utility(brand: f32, params: &super::EconomyParams) -> f64 {
+        (brand.clamp(0.0, 100.0) as f64 / 100.0) * params.marketing.max_utility
+    }
 }
 
 /// What the departure airport charges for the movement itself.
@@ -239,7 +300,11 @@ pub mod staff {
         let crews = params.crews_per_aircraft;
         let pilots = crews * params.pilots_per_crew;
         let cabin_per_crew = (seats as f64 / params.seats_per_cabin_crew).ceil().max(1.0);
-        (pilots, crews * cabin_per_crew, params.technicians_per_aircraft)
+        (
+            pilots,
+            crews * cabin_per_crew,
+            params.technicians_per_aircraft,
+        )
     }
 
     /// The roster a fleet and a network need.
@@ -390,6 +455,7 @@ mod tests {
             price,
             seats: 100_000,
             reputation: 50.0,
+            brand: 0.0,
             frequency: 2,
         }
     }
@@ -577,6 +643,7 @@ mod tests {
                 price: fare,
                 seats: u32::MAX,
                 reputation: 50.0,
+                brand: 0.0,
                 frequency: 2,
             }],
             distance,
@@ -600,12 +667,14 @@ mod tests {
             price: 120.0,
             seats: u32::MAX,
             reputation: 50.0,
+            brand: 0.0,
             frequency: 1,
         };
         let three_small = Offer {
             price: 120.0,
             seats: u32::MAX,
             reputation: 50.0,
+            brand: 0.0,
             frequency: 3,
         };
         let a = allocate_passengers(500.0, &[one_big], 800.0, &p)[0];

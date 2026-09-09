@@ -75,6 +75,12 @@ pub enum Command {
     #[serde(rename_all = "camelCase")]
     CloseHangar { airport: String, bays: u32 },
 
+    /// Sets what the airline spends on advertising a day. A standing order:
+    /// it is owed every day until it is changed, and the brand it buys drains
+    /// away again when it stops.
+    #[serde(rename_all = "camelCase")]
+    SetMarketingBudget { daily: f64 },
+
     /// Borrows against the fleet. The rate depends on how much of it is
     /// already mortgaged.
     #[serde(rename_all = "camelCase")]

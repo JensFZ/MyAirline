@@ -6,7 +6,8 @@
 //!
 //! Usage: `cargo run --release -p sim-testbench -- [years] [seed]`
 //! Optional: `--sweep` for the fare curve, `--base` for the hangar comparison,
-//! `--scores` for how the rivals rank their options.
+//! `--ads` for the advertising curve, `--scores` for how the rivals rank their
+//! options.
 
 use sim_core::{new_campaign, Command, Content, Date};
 use std::time::Instant;
@@ -326,6 +327,148 @@ fn base_comparison(years: u32, seed: u64) {
     }
 }
 
+/// What a marketing budget actually buys.
+///
+/// The same question the fare sweep asks, for the other lever: not "does
+/// advertising work" but "what does each further thousand a day buy", which is
+/// a curve and not a number. Budgets are quoted as multiples of the reach cost
+/// (the spend that buys half of what money can buy at this airline's size),
+/// because a flat figure would mean something different for every network.
+fn ad_sweep(years: u32, seed: u64) {
+    for bigger in [false, true] {
+        ad_sweep_at(years, seed, bigger);
+    }
+}
+
+/// One curve. `bigger` buys and crews a second aircraft first, because the
+/// answer depends entirely on whether there are empty seats to fill:
+/// advertising into a full aeroplane can only ever win back the last few rows.
+fn ad_sweep_at(years: u32, seed: u64, bigger: bool) {
+    use sim_content::Content;
+    println!();
+    println!(
+        "advertising: EDDF-EDDH and EDDF-LOWW, {years} year(s) each, {}",
+        if bigger {
+            "with a second aircraft"
+        } else {
+            "as scripted"
+        }
+    );
+    println!(
+        "{:>8}  {:>10}  {:>7}  {:>9}  {:>7}  {:>12}  {:>13}  {:>13}",
+        "x reach",
+        "budget/day",
+        "brand",
+        "pax/yr",
+        "load",
+        "revenue/yr",
+        "op result/yr",
+        "vs no ads"
+    );
+
+    let mut baseline: Option<f64> = None;
+    for multiple in [0.0, 0.5, 1.0, 2.0, 4.0] {
+        let mut sim = new_campaign(
+            "Ad Air",
+            "EDDF",
+            Date {
+                year: 2000,
+                month: 1,
+                day: 1,
+            },
+            seed,
+            Content::embedded().expect("content"),
+        )
+        .expect("campaign starts");
+
+        for (from, to, price, frequency) in OPENING {
+            sim.apply(Command::OpenRoute {
+                origin: (*from).into(),
+                destination: (*to).into(),
+                price: *price,
+                daily_frequency: *frequency,
+            });
+        }
+        let snap = sim.snapshot();
+        for (aircraft, route) in snap.aircraft.iter().zip(snap.routes.iter()) {
+            sim.apply(Command::AssignAircraft {
+                aircraft_id: aircraft.id.clone(),
+                route_id: route.id.clone(),
+            });
+        }
+
+        if bigger {
+            let before = sim.world().aircraft.len();
+            sim.apply(Command::BuyAircraft {
+                type_id: "rj-70".into(),
+            });
+            assert_eq!(
+                sim.world().aircraft.len(),
+                before + 1,
+                "the extra aircraft was refused - the curve would measure the wrong thing"
+            );
+            // And crew it. An aircraft bought without a roster never departs -
+            // the first version of this curve measured an aeroplane standing
+            // on the apron costing money, which is a fine thing to know and
+            // not what was being asked.
+            for role in sim.snapshot().staff {
+                if role.required > role.employed {
+                    sim.apply(Command::HireStaff {
+                        role: role.role.clone(),
+                        count: role.required - role.employed,
+                    });
+                }
+            }
+            assert_eq!(
+                sim.snapshot().uncrewed_aircraft,
+                0,
+                "the fleet has to be crewed or nothing takes off"
+            );
+            keep_the_fleet_flying(&mut sim);
+        }
+
+        let budget = sim.snapshot().marketing_reach_cost * multiple;
+        sim.apply(Command::SetMarketingBudget { daily: budget });
+        assert!(
+            (sim.snapshot().marketing_budget - budget).abs() < 1.0,
+            "the budget was refused - the sweep would measure nothing"
+        );
+
+        for _ in 0..(years * 365) {
+            sim.apply(Command::SkipDay);
+            keep_the_fleet_flying(&mut sim);
+        }
+
+        let history = &sim.world().history;
+        let days = history.len().max(1) as f64;
+        let pax: u32 = history.iter().map(|d| d.passengers).sum();
+        let seats: u32 = history.iter().map(|d| d.seats_offered).sum();
+        let revenue: f64 = history.iter().map(|d| d.revenue.units()).sum();
+        let result: f64 = history.iter().map(|d| d.profit().units()).sum();
+        let per_year = result / days * 365.0;
+        let delta = match baseline {
+            None => {
+                baseline = Some(per_year);
+                0.0
+            }
+            Some(plain) => per_year - plain,
+        };
+        println!(
+            "{multiple:>8.1}  {budget:>10.0}  {:>7.1}  {:>9.0}  {:>6.1}%  {:>12.0}  {:>13.0}  {:>13.0}",
+            sim.snapshot().brand,
+            pax as f64 / days * 365.0,
+            if seats == 0 {
+                0.0
+            } else {
+                pax as f64 / seats as f64 * 100.0
+            },
+            revenue / days * 365.0,
+            per_year,
+            delta,
+        );
+    }
+}
+
 fn main() {
     let mut args = std::env::args().skip(1);
     let years: u32 = args.next().and_then(|a| a.parse().ok()).unwrap_or(10);
@@ -432,9 +575,22 @@ fn main() {
     // one of the three. Reading that off cash alone is guesswork, and
     // guessing about it has already cost one wrong diagnosis.
     println!(
-        "{:<20} {:<18} {:>12} {:>12} {:>10} {:>12} {:>7} {:>9} {:>6}  gates",
-        "airline", "profile", "cash", "debt", "payroll", "headroom", "routes", "pax/day", "rep"
+        "{:<20} {:<18} {:>12} {:>12} {:>10} {:>12} {:>7} {:>9} {:>6} {:>6}  gates",
+        "airline",
+        "profile",
+        "cash",
+        "debt",
+        "payroll",
+        "headroom",
+        "routes",
+        "pax/day",
+        "rep",
+        "brand"
     );
+    // Brand rides in the same table as reputation because the pair is only
+    // legible together: an airline can be well thought of and unheard of, or
+    // the other way round, and the two are bought in completely different
+    // currencies.
     for airline in &sim.world().competitors {
         let debt = airline
             .loans
@@ -445,7 +601,7 @@ fn main() {
         let collateral = sim_core::credit::competitor_collateral(airline, sim.content());
         let headroom = sim_core::credit::purchase_headroom(collateral, debt, sim.content());
         println!(
-            "{:<20} {:<18} {:>12.0} {:>12.0} {:>10.0} {:>12.0} {:>7} {:>9} {:>6.0}{}",
+            "{:<20} {:<18} {:>12.0} {:>12.0} {:>10.0} {:>12.0} {:>7} {:>9} {:>6.0} {:>6.0}{}",
             airline.name,
             airline.personality.label(),
             airline.cash.units(),
@@ -455,6 +611,7 @@ fn main() {
             airline.routes.len(),
             airline.passengers_yesterday,
             airline.reputation,
+            airline.brand,
             if airline.bankrupt { "  BANKRUPT" } else { "" },
         );
         // Which rooms a rival has paid to keep free. Without this the effect
@@ -584,6 +741,10 @@ fn main() {
 
     if std::env::args().any(|arg| arg == "--sweep") {
         price_sweep(years.max(1), seed);
+    }
+
+    if std::env::args().any(|arg| arg == "--ads") {
+        ad_sweep(years.max(1), seed);
     }
 
     if std::env::args().any(|arg| arg == "--base") {

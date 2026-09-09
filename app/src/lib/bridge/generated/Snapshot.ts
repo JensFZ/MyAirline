@@ -10,7 +10,17 @@ export type Snapshot = { day: number, minuteOfDay: number,
 /**
  * ISO date, ready to format in the UI's locale.
  */
-date: string, airlineName: string, cash: number, reputation: number, homeBase: string, today: LedgerView, aircraft: Array<AircraftView>, routes: Array<RouteView>, 
+date: string, airlineName: string, cash: number, reputation: number, 
+/**
+ * 0..=100, and what it costs to keep it there. `brand_target` is where
+ * the current budget leads, which is the number that makes the budget a
+ * decision rather than a guess.
+ */
+brand: number, brandTarget: number, marketingBudget: number, 
+/**
+ * Daily spend that would buy half of what money can buy, at this size.
+ */
+marketingReachCost: number, homeBase: string, today: LedgerView, aircraft: Array<AircraftView>, routes: Array<RouteView>, 
 /**
  * The rivals, with yesterday's share of the market. Small enough to ride
  * along with every snapshot - eight airlines, not eight hundred - and the

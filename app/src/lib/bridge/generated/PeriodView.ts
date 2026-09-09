@@ -20,7 +20,11 @@ gates: number,
 /**
  * Hangar bays: upkeep, plus what building them cost over the window.
  */
-hangars: number, expenses: number, profit: number, 
+hangars: number, 
+/**
+ * Advertising.
+ */
+marketing: number, expenses: number, profit: number, 
 /**
  * Net fleet investment. Not part of `profit`; shown on its own line.
  */

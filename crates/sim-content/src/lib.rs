@@ -190,6 +190,23 @@ impl HangarParams {
     }
 }
 
+/// Advertising. See `sim_econ::marketing` for what the numbers mean.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MarketingParams {
+    /// Daily spend that buys half of what money can buy, for an airline
+    /// offering no seats at all - the cost of being heard of at all.
+    pub minimum_reach_cost: f64,
+    /// And what each seat a day on sale adds to it. Reach scales with the
+    /// airline, or a large one would buy a national brand at regional prices.
+    pub reach_cost_per_seat: f64,
+    /// How much of the gap to the sustainable level a brand closes in a day.
+    /// The same in both directions.
+    pub response_rate: f32,
+    /// What a full brand is worth in the choice model. A third of what the
+    /// span of reputation is worth: money buys being known, not being good.
+    pub max_utility: f64,
+}
+
 /// Tunable numbers the economy model reads. Kept out of the code so balancing
 /// is a data change reviewed on its own.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -235,6 +252,9 @@ pub struct EconomyParams {
 
     /// Hangars: maintenance done in-house rather than bought in.
     pub hangars: HangarParams,
+
+    /// Advertising.
+    pub marketing: MarketingParams,
 
     /// Annual interest an airline with no debt pays.
     pub loan_base_rate: f64,

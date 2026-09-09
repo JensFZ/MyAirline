@@ -209,6 +209,15 @@ impl Sim {
             }
             Command::LeaseGates { airport, count } => self.lease_gates(&airport, count),
             Command::ReleaseGates { airport, count } => self.release_gates(&airport, count),
+            Command::SetMarketingBudget { daily } => {
+                if !daily.is_finite() || daily < 0.0 {
+                    return Err(Rejection::OutOfRange {
+                        what: "daily".into(),
+                    });
+                }
+                self.world.airline.marketing_budget = Money::from_f64(daily);
+                Ok(())
+            }
             Command::BuildHangar { airport, bays } => self.build_hangar(&airport, bays),
             Command::CloseHangar { airport, bays } => self.close_hangar(&airport, bays),
             Command::HireStaff { role, count } => self.hire_staff(&role, count),
@@ -988,6 +997,11 @@ impl Sim {
                 self.send_to_shop(id, quoted);
             }
         }
+
+        // Advertising, on the same terms again - and this one buys nothing at
+        // all except the chance of being thought of.
+        let marketing = crate::marketing::spend_day(&mut self.world, &self.content);
+        self.world.today.marketing_cost += marketing;
 
         // Salaries. Owed whether anything flew or not - that is the whole
         // point of the line, and the reason an idle fleet is now expensive

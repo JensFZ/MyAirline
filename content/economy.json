@@ -79,5 +79,11 @@
     "in_house_cost_share": 0.45,
     "in_house_time_share": 0.5,
     "auto_maintenance_below": 45.0
+  },
+  "marketing": {
+    "minimum_reach_cost": 400.0,
+    "reach_cost_per_seat": 1.2,
+    "response_rate": 0.05,
+    "max_utility": 0.35
   }
 }

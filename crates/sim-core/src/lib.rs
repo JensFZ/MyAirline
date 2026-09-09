@@ -15,6 +15,7 @@ pub mod finance;
 pub mod hangars;
 pub mod ids;
 pub mod market;
+pub mod marketing;
 pub mod money;
 pub mod rng;
 pub mod save;

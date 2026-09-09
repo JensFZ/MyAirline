@@ -4,7 +4,13 @@ export type CompetitorView = { name: string,
 /**
  * One of the `sim_ai::Personality` variants.
  */
-personality: string, base: string, reputation: number, routes: number, passengersYesterday: number, 
+personality: string, base: string, reputation: number, 
+/**
+ * What this airline has advertised its way to. Worth sending: a rival
+ * that is better known than the player is a reason the player is losing
+ * passengers without losing on price.
+ */
+brand: number, routes: number, passengersYesterday: number, 
 /**
  * 0..=1 of yesterday's passengers across every airline, the player
  * included.

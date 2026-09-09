@@ -42,6 +42,7 @@
       personality: 'You',
       base: snap?.homeBase ?? '',
       reputation: snap?.reputation ?? 0,
+      brand: snap?.brand ?? 0,
       routes: snap?.routes.filter((r) => r.active).length ?? 0,
       passengersYesterday: snap?.today.passengers ?? 0,
       marketShare: total === 0 ? 0 : (snap?.today.passengers ?? 0) / total,

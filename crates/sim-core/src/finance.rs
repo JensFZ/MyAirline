@@ -81,6 +81,8 @@ pub struct PeriodView {
     pub gates: f64,
     /// Hangar bays: upkeep, plus what building them cost over the window.
     pub hangars: f64,
+    /// Advertising.
+    pub marketing: f64,
     pub expenses: f64,
     pub profit: f64,
     /// Net fleet investment. Not part of `profit`; shown on its own line.
@@ -111,6 +113,7 @@ impl PeriodView {
             staff: 0.0,
             gates: 0.0,
             hangars: 0.0,
+            marketing: 0.0,
             expenses: 0.0,
             profit: 0.0,
             capex: 0.0,
@@ -131,6 +134,7 @@ impl PeriodView {
         let mut staff = Money::ZERO;
         let mut gates = Money::ZERO;
         let mut hangars = Money::ZERO;
+        let mut marketing = Money::ZERO;
         let mut capex = Money::ZERO;
         let mut interest = Money::ZERO;
 
@@ -143,6 +147,7 @@ impl PeriodView {
             staff += day.staff_cost;
             gates += day.gate_cost;
             hangars += day.hangar_cost;
+            marketing += day.marketing_cost;
             capex += day.capex();
             interest += day.interest_paid;
             view.passengers += day.passengers;
@@ -150,7 +155,7 @@ impl PeriodView {
             view.flights += day.flights_completed;
         }
 
-        let expenses = fuel + crew + fees + maintenance + staff + gates + hangars;
+        let expenses = fuel + crew + fees + maintenance + staff + gates + hangars + marketing;
         view.revenue = revenue.units();
         view.fuel = fuel.units();
         view.crew = crew.units();
@@ -159,6 +164,7 @@ impl PeriodView {
         view.staff = staff.units();
         view.gates = gates.units();
         view.hangars = hangars.units();
+        view.marketing = marketing.units();
         view.expenses = expenses.units();
         view.profit = (revenue - expenses).units();
         view.capex = capex.units();

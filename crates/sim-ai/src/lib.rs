@@ -49,6 +49,21 @@ impl Personality {
         }
     }
 
+    /// The share of turnover this airline spends on advertising.
+    ///
+    /// Around a point or two of revenue is what airlines really spend, and the
+    /// spread across the four is character rather than calibration: the
+    /// low-cost carrier buys share with its fares and would rather not pay to
+    /// be liked, the premium one is selling exactly that.
+    pub fn marketing_share(self) -> f64 {
+        match self {
+            Personality::LowCost => 0.005,
+            Personality::Premium => 0.030,
+            Personality::RegionalIncumbent => 0.015,
+            Personality::Expansionist => 0.020,
+        }
+    }
+
     /// Multiplier applied to the reference fare when this airline prices a
     /// route.
     ///

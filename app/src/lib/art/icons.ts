@@ -68,6 +68,15 @@ export const icons = {
     r: [[2, 6.4, 20, 11.2, 1.6]],
     s: ['M15.2 9.6 a3.6 3.6 0 1 0 0 4.8', 'M9.8 11.3 h5', 'M9.8 13 h5'],
   },
+  marketing: {
+    // A megaphone: the horn carries the shape at 15 px, the two arcs say what
+    // it is doing. Anything more - a handle, a grip - closes up at that size.
+    s: [
+      'M4.2 10 L13.6 5.4 V18.6 L4.2 14 Z',
+      'M16.8 9.4 a4 4 0 0 1 0 5.2',
+      'M19.2 7.2 a7.4 7.4 0 0 1 0 9.6',
+    ],
+  },
   menu: { s: ['M3.6 7 h16.8', 'M3.6 12 h16.8', 'M3.6 17 h16.8'] },
 
   // --- time control -------------------------------------------------------

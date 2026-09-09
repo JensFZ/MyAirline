@@ -147,6 +147,7 @@ pub fn allocate_day(world: &mut World, content: &Content) {
                     price: route.price.units(),
                     seats,
                     reputation: world.airline.reputation,
+                    brand: world.airline.brand,
                     frequency: route.daily_frequency * assigned.len() as u32,
                 },
             ),
@@ -170,6 +171,7 @@ pub fn allocate_day(world: &mut World, content: &Content) {
                         price: route.price.units(),
                         seats: route.daily_seats(),
                         reputation: airline.reputation,
+                        brand: airline.brand,
                         frequency: route.daily_frequency,
                     },
                 ),
@@ -334,6 +336,23 @@ pub fn settle_competitors(world: &mut World, content: &Content) {
         // And their gate leases, owed on the same terms: the room is held
         // whether it was used today or not.
         costs += crate::slots::gate_cost_of(&airline.gates, content);
+
+        // Advertising, budgeted the way an airline actually budgets it: a
+        // share of turnover, set by what the airline is. The low-cost profile
+        // buys share with its fares and barely advertises; the premium one
+        // spends three times as much, because being thought of well is what it
+        // sells. Self-limiting by construction - a share of revenue cannot
+        // bankrupt an airline the way a fixed cost can, which is why it does
+        // not have to enter the route ranking.
+        let budget = Money::from_f64(
+            airline.revenue_yesterday.units() * airline.personality.marketing_share(),
+        );
+        costs += budget;
+        let seats: u32 = airline.routes.iter().map(|route| route.daily_seats()).sum();
+        let target =
+            sim_econ::marketing::brand_target(budget.units(), seats, &content.economy.marketing);
+        airline.brand =
+            sim_econ::marketing::brand_step(airline.brand, target, &content.economy.marketing);
 
         // Debt is serviced out of the same day's takings.
         let servicing = crate::credit::service(&mut airline.loans);
@@ -1076,6 +1095,7 @@ pub fn seed_competitors(content: &Content) -> Vec<Competitor> {
                 routes: Vec::new(),
                 passengers_yesterday: 0,
                 revenue_yesterday: Money::ZERO,
+                brand: 0.0,
                 gates: std::collections::BTreeMap::new(),
                 bankrupt: false,
             })
