@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::ids::{AircraftId, AirportId, RouteId};
+use crate::ids::{AircraftId, AirportId, CharterId, RouteId};
 use crate::money::Money;
 use crate::rng::Rngs;
 use crate::time::{Date, SimTime};
@@ -173,6 +173,9 @@ pub struct Aircraft {
     pub location: AirportId,
     pub status: AircraftStatus,
     pub route: Option<RouteId>,
+    /// The charter this aircraft is flying, if any. An aircraft is on a route
+    /// or on a charter, never both.
+    pub charter: Option<CharterId>,
     /// Whether a crew is rostered to it.
     ///
     /// Derived from the headcounts by `staff::recrew`, and stored rather than
@@ -180,6 +183,35 @@ pub struct Aircraft {
     /// It is recomputed whenever the fleet, the network or the roster changes,
     /// and it is saved, so a loaded game does not fly a day uncrewed.
     pub crewed: bool,
+}
+
+/// One job on the charter board.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Charter {
+    pub origin: AirportId,
+    pub destination: AirportId,
+    pub distance_km: f32,
+    pub passengers: u32,
+    pub fee: Money,
+    /// Owed if the work is accepted and not delivered in time. What makes
+    /// accepting a commitment rather than a free option.
+    pub penalty: Money,
+    pub posted_day: u32,
+    /// The last day it can still be flown. Gone from the board after this.
+    pub deadline_day: u32,
+    pub state: CharterState,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CharterState {
+    Offered,
+    /// Taken, with the aircraft that is flying it. `delivered` flips when the
+    /// group has been carried out; the aircraft then flies home, and the fee
+    /// is paid when it lands.
+    Accepted {
+        aircraft: AircraftId,
+        delivered: bool,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -217,6 +249,13 @@ pub struct DayLedger {
     /// litres and settled in litres, and deriving one from the other would
     /// mean dividing by a price that changes.
     pub fuel_litres: f64,
+    /// Charter fees taken today. A memo: the money is already in `revenue`,
+    /// and adding it again anywhere would double-count it. It is here so the
+    /// finance screen can say how much of the takings came from work rather
+    /// than from the schedule.
+    pub charter_revenue: Money,
+    /// Penalties for charters accepted and not delivered.
+    pub charter_penalty: Money,
     pub crew_cost: Money,
     pub airport_fees: Money,
     pub maintenance_cost: Money,
@@ -266,6 +305,7 @@ impl DayLedger {
             + self.gate_cost
             + self.hangar_cost
             + self.marketing_cost
+            + self.charter_penalty
     }
 
     /// Operating result: what the airline earned by flying, before
@@ -365,6 +405,8 @@ pub struct World {
     pub airline: Airline,
     pub aircraft: SlotMap<AircraftId, Aircraft>,
     pub routes: SlotMap<RouteId, Route>,
+    /// The charter board: work on offer and work in hand.
+    pub charters: SlotMap<CharterId, Charter>,
     pub rngs: Rngs,
     pub competitors: Vec<Competitor>,
     /// Accumulates during the current day, reset at midnight.
@@ -401,6 +443,7 @@ impl World {
             },
             aircraft: SlotMap::with_key(),
             routes: SlotMap::with_key(),
+            charters: SlotMap::with_key(),
             rngs: Rngs::new(seed),
             competitors: Vec::new(),
             // Filled in by `new_campaign`, which has the content the starting

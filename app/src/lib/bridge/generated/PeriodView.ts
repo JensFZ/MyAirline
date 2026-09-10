@@ -24,7 +24,16 @@ hangars: number,
 /**
  * Advertising.
  */
-marketing: number, expenses: number, profit: number, 
+marketing: number, 
+/**
+ * Penalties for charter work accepted and not delivered.
+ */
+charterPenalty: number, 
+/**
+ * How much of `revenue` came off the charter board rather than the
+ * schedule. A memo, already inside `revenue` - never add it again.
+ */
+charterRevenue: number, expenses: number, profit: number, 
 /**
  * Net fleet investment. Not part of `profit`; shown on its own line.
  */

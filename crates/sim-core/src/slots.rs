@@ -73,6 +73,16 @@ pub fn usage(world: &World) -> BTreeMap<AirportId, u32> {
             add(route.destination, count);
         }
     }
+    // Work in hand takes room too. A charter is one round trip rather than a
+    // daily one, so holding the movements for as long as the job is on the
+    // books overstates it - in the safe direction: a full airport cannot take
+    // on work it has nowhere to fly.
+    for charter in world.charters.values() {
+        if matches!(charter.state, crate::world::CharterState::Accepted { .. }) {
+            add(charter.origin, 2);
+            add(charter.destination, 2);
+        }
+    }
     used
 }
 
@@ -89,6 +99,12 @@ pub fn usage_of(world: &World, holder: Holder) -> BTreeMap<AirportId, u32> {
                     let count = movements(route.daily_frequency);
                     add(route.origin, count);
                     add(route.destination, count);
+                }
+            }
+            for charter in world.charters.values() {
+                if matches!(charter.state, crate::world::CharterState::Accepted { .. }) {
+                    add(charter.origin, 2);
+                    add(charter.destination, 2);
                 }
             }
         }
@@ -125,6 +141,13 @@ pub fn used_at(world: &World, holder: Holder, airport: AirportId) -> u32 {
             for (_, route) in world.routes.iter() {
                 if route.active {
                     count(route.origin, route.destination, route.daily_frequency);
+                }
+            }
+            for charter in world.charters.values() {
+                if matches!(charter.state, crate::world::CharterState::Accepted { .. })
+                    && (charter.origin == airport || charter.destination == airport)
+                {
+                    used += 2;
                 }
             }
         }

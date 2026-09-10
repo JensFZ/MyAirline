@@ -83,6 +83,11 @@ pub struct PeriodView {
     pub hangars: f64,
     /// Advertising.
     pub marketing: f64,
+    /// Penalties for charter work accepted and not delivered.
+    pub charter_penalty: f64,
+    /// How much of `revenue` came off the charter board rather than the
+    /// schedule. A memo, already inside `revenue` - never add it again.
+    pub charter_revenue: f64,
     pub expenses: f64,
     pub profit: f64,
     /// Net fleet investment. Not part of `profit`; shown on its own line.
@@ -114,6 +119,8 @@ impl PeriodView {
             gates: 0.0,
             hangars: 0.0,
             marketing: 0.0,
+            charter_penalty: 0.0,
+            charter_revenue: 0.0,
             expenses: 0.0,
             profit: 0.0,
             capex: 0.0,
@@ -135,6 +142,8 @@ impl PeriodView {
         let mut gates = Money::ZERO;
         let mut hangars = Money::ZERO;
         let mut marketing = Money::ZERO;
+        let mut charter_penalty = Money::ZERO;
+        let mut charter_revenue = Money::ZERO;
         let mut capex = Money::ZERO;
         let mut interest = Money::ZERO;
 
@@ -148,6 +157,8 @@ impl PeriodView {
             gates += day.gate_cost;
             hangars += day.hangar_cost;
             marketing += day.marketing_cost;
+            charter_penalty += day.charter_penalty;
+            charter_revenue += day.charter_revenue;
             capex += day.capex();
             interest += day.interest_paid;
             view.passengers += day.passengers;
@@ -155,7 +166,15 @@ impl PeriodView {
             view.flights += day.flights_completed;
         }
 
-        let expenses = fuel + crew + fees + maintenance + staff + gates + hangars + marketing;
+        let expenses = fuel
+            + crew
+            + fees
+            + maintenance
+            + staff
+            + gates
+            + hangars
+            + marketing
+            + charter_penalty;
         view.revenue = revenue.units();
         view.fuel = fuel.units();
         view.crew = crew.units();
@@ -165,6 +184,8 @@ impl PeriodView {
         view.gates = gates.units();
         view.hangars = hangars.units();
         view.marketing = marketing.units();
+        view.charter_penalty = charter_penalty.units();
+        view.charter_revenue = charter_revenue.units();
         view.expenses = expenses.units();
         view.profit = (revenue - expenses).units();
         view.capex = capex.units();

@@ -6,6 +6,7 @@ use slotmap::new_key_type;
 new_key_type! {
     pub struct AircraftId;
     pub struct RouteId;
+    pub struct CharterId;
 }
 
 /// Airports come from immutable content, not from an arena, so they are keyed

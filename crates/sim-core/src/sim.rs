@@ -209,6 +209,29 @@ impl Sim {
             }
             Command::LeaseGates { airport, count } => self.lease_gates(&airport, count),
             Command::ReleaseGates { airport, count } => self.release_gates(&airport, count),
+            Command::AcceptCharter {
+                charter_id,
+                aircraft_id,
+            } => {
+                let charter_id: crate::ids::CharterId = decode(&charter_id)
+                    .filter(|id| self.world.charters.contains_key(*id))
+                    .ok_or(Rejection::CharterGone)?;
+                let aircraft = self.aircraft_id(&aircraft_id)?;
+                if !matches!(
+                    self.world.charters[charter_id].state,
+                    crate::world::CharterState::Offered
+                ) {
+                    return Err(Rejection::CharterGone);
+                }
+                let charter = self.world.charters[charter_id].clone();
+                crate::charter::check(&self.world, &self.content, &charter, aircraft)?;
+                self.world.charters[charter_id].state = crate::world::CharterState::Accepted {
+                    aircraft,
+                    delivered: false,
+                };
+                self.world.aircraft[aircraft].charter = Some(charter_id);
+                Ok(())
+            }
             Command::BuyFuelContract {
                 litres_per_day,
                 days,
@@ -648,6 +671,7 @@ impl Sim {
             location: base,
             status: AircraftStatus::Idle,
             route: None,
+            charter: None,
             // Recrewed straight after, once it is in the fleet.
             crewed: false,
         });
@@ -739,6 +763,10 @@ impl Sim {
     /// Called on the minute a flight lands: books the revenue, moves the
     /// aircraft and starts its turnaround.
     fn complete_flight(&mut self, id: AircraftId, events: &mut Vec<Event>) {
+        if let Some(charter_id) = self.world.aircraft[id].charter {
+            self.complete_charter_leg(id, charter_id, events);
+            return;
+        }
         let Some(route_id) = self.world.aircraft[id].route else {
             self.world.aircraft[id].status = AircraftStatus::Idle;
             return;
@@ -839,6 +867,174 @@ impl Sim {
         pax
     }
 
+    /// Sends an aircraft out on its charter, or home again.
+    ///
+    /// Which leg it is comes from where the aircraft is standing rather than
+    /// from a counter: at the origin with the group still to carry it flies
+    /// out, at the destination it flies back. One less piece of state to keep
+    /// in step with reality.
+    fn dispatch_charter(
+        &mut self,
+        id: AircraftId,
+        charter_id: crate::ids::CharterId,
+        events: &mut Vec<Event>,
+    ) {
+        let Some(charter) = self.world.charters.get(charter_id).cloned() else {
+            self.world.aircraft[id].charter = None;
+            return;
+        };
+        let crate::world::CharterState::Accepted { delivered, .. } = charter.state else {
+            return;
+        };
+        let here = self.world.aircraft[id].location;
+        let to = if !delivered && here == charter.origin {
+            charter.destination
+        } else if delivered && here == charter.destination {
+            charter.origin
+        } else {
+            return;
+        };
+
+        let (Some(from_airport), Some(to_airport)) = (
+            self.content.airport(here.as_str()),
+            self.content.airport(to.as_str()),
+        ) else {
+            return;
+        };
+        let aircraft = &self.world.aircraft[id];
+        let Some(aircraft_type) = self.content.aircraft_type(&aircraft.type_id).cloned() else {
+            return;
+        };
+        if sim_ops::check_leg(
+            &aircraft_type,
+            aircraft.condition,
+            charter.distance_km,
+            from_airport,
+            to_airport,
+        )
+        .is_err()
+        {
+            // Worn out or otherwise unable: the job simply is not flown, and
+            // the deadline will take the penalty. Reporting it here would
+            // repeat the complaint every minute of the day.
+            return;
+        }
+
+        let fee = sim_econ::movement_fee(aircraft_type.mtow_t, from_airport.movement_fee_per_tonne);
+        let litres = sim_econ::fuel::litres(charter.distance_km, aircraft.fuel_per_km);
+        let fuel = crate::fuel::cost_of(&self.world, litres);
+        let crew = sim_econ::crew_cost(
+            charter.distance_km,
+            aircraft.cruise_kmh,
+            self.content.economy.crew_cost_per_block_hour,
+        );
+        let minutes = sim_ops::leg_minutes(charter.distance_km, aircraft.cruise_kmh);
+        let registration = aircraft.registration.clone();
+        let seats = aircraft.seats;
+
+        let fee = Money::from_f64(fee);
+        let fuel = Money::from_f64(fuel);
+        let crew = Money::from_f64(crew);
+        self.world.airline.cash -= fee + fuel + crew;
+        self.world.today.airport_fees += fee;
+        self.world.today.fuel_cost += fuel;
+        self.world.today.fuel_litres += litres;
+        self.world.today.crew_cost += crew;
+        self.world.aircraft[id].status = AircraftStatus::InFlight {
+            minutes_remaining: minutes,
+            total_minutes: minutes,
+            from: here,
+            to,
+        };
+        events.push(Event::FlightDeparted {
+            aircraft_id: encode(id),
+            registration,
+            origin: here.to_string(),
+            destination: to.to_string(),
+            passengers: charter.passengers,
+            seats,
+        });
+    }
+
+    /// Lands a charter leg: carries the group, and pays on the way home.
+    fn complete_charter_leg(
+        &mut self,
+        id: AircraftId,
+        charter_id: crate::ids::CharterId,
+        events: &mut Vec<Event>,
+    ) {
+        let Some(charter) = self.world.charters.get(charter_id).cloned() else {
+            self.world.aircraft[id].charter = None;
+            self.world.aircraft[id].status = AircraftStatus::Idle;
+            return;
+        };
+        let landed_at = if self.world.aircraft[id].location == charter.origin {
+            charter.destination
+        } else {
+            charter.origin
+        };
+
+        let pax = charter.passengers;
+        let pax_fee = Money::from_f64(
+            self.content
+                .airport(landed_at.as_str())
+                .map(|airport| sim_econ::passenger_fee(pax, airport.passenger_fee))
+                .unwrap_or(0.0),
+        );
+        self.world.airline.cash -= pax_fee;
+        self.world.today.airport_fees += pax_fee;
+        self.world.today.passengers += pax;
+        self.world.today.seats_offered += self.world.aircraft[id].seats;
+        self.world.today.flights_completed += 1;
+
+        let relief = crate::staff::condition_relief(&self.world, &self.content);
+        let turnaround = self
+            .content
+            .aircraft_type(&self.world.aircraft[id].type_id)
+            .map(|t| t.turnaround_min)
+            .unwrap_or(45);
+        let load = if self.world.aircraft[id].seats == 0 {
+            0.0
+        } else {
+            pax as f32 / self.world.aircraft[id].seats as f32
+        };
+        let aircraft = &mut self.world.aircraft[id];
+        aircraft.location = landed_at;
+        aircraft.condition = (aircraft.condition
+            - sim_ops::condition_loss(charter.distance_km) * (1.0 - relief))
+            .max(0.0);
+        aircraft.status = AircraftStatus::Turnaround {
+            minutes_remaining: sim_ops::turnaround_minutes(turnaround, load),
+        };
+        let registration = aircraft.registration.clone();
+
+        let outbound = landed_at == charter.destination;
+        let mut paid = Money::ZERO;
+        if outbound {
+            self.world.charters[charter_id].state = crate::world::CharterState::Accepted {
+                aircraft: id,
+                delivered: true,
+            };
+        } else {
+            // Home again with the job done. The fee lands in revenue like any
+            // other takings, and in `charter_revenue` as a memo so the finance
+            // screen can separate work from schedule without counting it twice.
+            paid = charter.fee;
+            self.world.airline.cash += paid;
+            self.world.today.revenue += paid;
+            self.world.today.charter_revenue += paid;
+            self.world.charters.remove(charter_id);
+            self.world.aircraft[id].charter = None;
+        }
+
+        events.push(Event::FlightArrived {
+            aircraft_id: encode(id),
+            registration,
+            destination: landed_at.to_string(),
+            revenue: paid.units(),
+        });
+    }
+
     fn dispatch_departures(&mut self, events: &mut Vec<Event>) {
         let minute = self.world.time.minute_of_day();
         if !(FIRST_DEPARTURE_MINUTE..=LAST_DEPARTURE_MINUTE).contains(&minute) {
@@ -854,6 +1050,12 @@ impl Sim {
             // aircraft without a rostered crew does not fly, and the payroll
             // is what the player pays to keep that from happening.
             if !self.world.aircraft[id].crewed {
+                continue;
+            }
+            // A charter is flown by the same machinery as a schedule, in the
+            // same slots, at the same costs - it just has no route behind it.
+            if let Some(charter_id) = self.world.aircraft[id].charter {
+                self.dispatch_charter(id, charter_id, events);
                 continue;
             }
             let Some(route_id) = self.world.aircraft[id].route else {
@@ -1026,6 +1228,11 @@ impl Sim {
                 self.send_to_shop(id, quoted);
             }
         }
+
+        // The charter board: new work, and the penalty for anything accepted
+        // and not delivered in time.
+        let missed = crate::charter::end_day(&mut self.world, &self.content);
+        self.world.today.charter_penalty += missed;
 
         // Fuel that was contracted and not burned. Owed like the rest of the
         // standing costs, and on the fuel line where it belongs: it is fuel,

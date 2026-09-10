@@ -42,6 +42,8 @@ pub struct Snapshot {
     pub fuel_burn_planned: f64,
     pub fuel_contracts: Vec<FuelContractView>,
     pub fuel_quotes: Vec<FuelQuoteView>,
+    /// The charter board.
+    pub charters: Vec<CharterView>,
     pub today: LedgerView,
     pub aircraft: Vec<AircraftView>,
     pub routes: Vec<RouteView>,
@@ -150,6 +152,33 @@ pub struct FuelContractView {
 pub struct FuelQuoteView {
     pub days: u32,
     pub price_per_litre: f64,
+}
+
+/// One job on the charter board, as the player sees it.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct CharterView {
+    pub id: String,
+    pub origin: String,
+    pub destination: String,
+    pub distance_km: f32,
+    pub passengers: u32,
+    pub fee: f64,
+    /// Owed if it is accepted and not delivered in time.
+    pub penalty: f64,
+    /// Days left to fly it, counting today.
+    pub days_left: u32,
+    /// The aircraft flying it, if it has been taken on.
+    pub aircraft_id: Option<String>,
+    /// Whether the group has been carried out and the aircraft is on its way
+    /// home. Half a job done still pays nothing.
+    pub delivered: bool,
+    /// Aircraft that could fly it right now: idle, crewed, off any route,
+    /// standing at the origin and big enough. Worked out here because the
+    /// answer needs the leg checks and the apron, and a second copy of those
+    /// in the front end would be one that could disagree.
+    pub ready_aircraft: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -267,6 +296,47 @@ impl Snapshot {
                 .map(|days| FuelQuoteView {
                     days,
                     price_per_litre: content.economy.fuel.contract_price(world.fuel.spot, days),
+                })
+                .collect(),
+            charters: world
+                .charters
+                .iter()
+                .map(|(id, charter)| {
+                    let (aircraft_id, delivered) = match charter.state {
+                        crate::world::CharterState::Offered => (None, false),
+                        crate::world::CharterState::Accepted {
+                            aircraft,
+                            delivered,
+                        } => (Some(encode(aircraft)), delivered),
+                    };
+                    CharterView {
+                        id: encode(id),
+                        origin: charter.origin.to_string(),
+                        destination: charter.destination.to_string(),
+                        distance_km: charter.distance_km,
+                        passengers: charter.passengers,
+                        fee: charter.fee.units(),
+                        penalty: charter.penalty.units(),
+                        days_left: charter.deadline_day.saturating_sub(world.time.day()),
+                        aircraft_id,
+                        delivered,
+                        ready_aircraft: if matches!(
+                            charter.state,
+                            crate::world::CharterState::Offered
+                        ) {
+                            world
+                                .aircraft
+                                .keys()
+                                .filter(|aircraft| {
+                                    crate::charter::check(world, content, charter, *aircraft)
+                                        .is_ok()
+                                })
+                                .map(encode)
+                                .collect()
+                        } else {
+                            Vec::new()
+                        },
+                    }
                 })
                 .collect(),
             today: LedgerView {

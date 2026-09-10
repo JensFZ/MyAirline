@@ -487,7 +487,7 @@ respectively, so neither has been run on a device yet.
 M2 is complete: hub, network, fleet, aircraft market, finance, the live map,
 and saves that survive closing the game.
 
-Not yet built: the charter market and events. Rivals lease gates on the same terms the player does; they still do
+Not yet built: events. Rivals lease gates on the same terms the player does; they still do
 not build hangars, and the reason is measured rather than assumed — see
 *Hangars for rivals: what stopped it* below.
 
@@ -642,6 +642,57 @@ invents no capacity, that using reserved room does not take a second bite, that
 a full airport offers none, and that giving one back stops the lease without
 refunding the setup. The reference player never congests its own hub, so there
 is nothing to measure there and the README does not pretend otherwise.
+
+### The charter board
+
+Every standing cost in the game punishes an idle aircraft — upkeep, wages,
+gates, hangars, advertising — and until now the only answer was a scheduled
+route, which needs slots at both ends and a market that wants the seats every
+day. A charter is the other answer: one job, one aeroplane, paid on delivery.
+
+Three rules keep it from being free money. **The aeroplane has to be there** —
+a job is flown by an idle, crewed, route-less aircraft standing at the origin,
+because there is no ferry command and inventing one would hide the decision the
+mechanic is about. **It is a round trip**, so the aircraft ends where it
+started rather than stranded somewhere it has no route home from. And
+**accepting is a commitment**: miss the deadline and the penalty is owed.
+
+Charter flying uses the same machinery as the schedule — the same leg checks,
+the same fuel at the same hedged price, the same airport charges, the same
+movements on the apron at both ends. A charter that is on the books occupies
+its two movements at each end for as long as it is live, which overstates the
+duration and is the safe direction to overstate in.
+
+**What it took to stop it being scenery.** The first board posted jobs drawn
+out of thin air — any size, anywhere — and over ten years exactly **91** of
+them could be flown, because the rest were offers for aeroplanes the player did
+not own or destinations it could not reach. Jobs are now sized to an aircraft
+the airline actually has and sent somewhere that aircraft can go. That was not
+enough on its own: with offers starting anywhere on the network and the spare
+aircraft parked at one airport, two thirds of the board was still out of reach,
+and raising the number of offers changed nothing at all. Offers now start where
+the aeroplanes are.
+
+**Is the board worth an aeroplane?** (`--charter`, ten years, one scripted
+airline; the middle row is the mistake the board exists to soften.)
+
+| Fleet | Charters flown | Charter/yr | Result/yr |
+|---|---:|---:|---:|
+| as scripted | 0 | 0 | 9 149 991 |
+| + an idle aircraft | 0 | 0 | 6 473 994 |
+| + that aircraft on the board | 3 567 | 5 441 236 | **8 397 687** |
+
+A spare aircraft costs 2.68 M a year in wages and upkeep. Worked on the board
+it earns back 1.92 M of that — about three quarters — so it stays a worse
+investment than not buying it, which is the right ordering: a charter is one
+round trip a day against a route's three. What the board changes is that an
+aircraft between routes, or waiting on a slot, is no longer dead weight.
+
+**The rivals bid for the same work.** They have no aircraft to position, so a
+rival takes a job when it already serves the origin — the same question the
+player answers by having something standing there, asked in the only terms a
+rival has. The fee lands in its cash net of what the two legs cost it, priced
+with the functions that price the player's.
 
 ### The fuel market
 

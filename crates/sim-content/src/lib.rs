@@ -207,6 +207,28 @@ pub struct MarketingParams {
     pub max_utility: f64,
 }
 
+/// The charter market. See `sim_core::charter`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CharterParams {
+    /// Chance of a new job appearing on any given day, and the most that can
+    /// be waiting at once. Jobs are sized to the aircraft the airline owns, so
+    /// how many are worth posting depends on the fleet rather than on a range
+    /// of passenger counts. A board nobody clears would stop being a decision.
+    pub offers_per_day: f64,
+    pub max_open: u32,
+    /// What a charter pays over the scheduled fare for the same seats. A
+    /// charter buys the whole aeroplane at short notice, so it pays more - and
+    /// how much more is the whole reason to take one.
+    pub fee_premium: f64,
+    pub fee_spread: f64,
+    /// The share of the fee owed if the work is accepted and not delivered.
+    pub penalty_share: f64,
+    pub min_days: u32,
+    pub max_days: u32,
+    /// Chance per day that a rival already serving the origin takes the job.
+    pub rival_interest: f64,
+}
+
 /// The fuel market. See `sim_econ::fuel`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FuelParams {
@@ -289,6 +311,9 @@ pub struct EconomyParams {
 
     /// The fuel market.
     pub fuel: FuelParams,
+
+    /// The charter market.
+    pub charter: CharterParams,
 
     /// Annual interest an airline with no debt pays.
     pub loan_base_rate: f64,

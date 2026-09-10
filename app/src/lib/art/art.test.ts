@@ -123,6 +123,7 @@ test('every navigation target has an icon', () => {
     'market',
     'marketing',
     'suppliers',
+    'charter',
     'credit',
     'finance',
   ] as const) {

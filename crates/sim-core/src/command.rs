@@ -81,6 +81,15 @@ pub enum Command {
     #[serde(rename_all = "camelCase")]
     SetMarketingBudget { daily: f64 },
 
+    /// Takes a job off the charter board and puts an aircraft on it. The
+    /// aircraft has to be idle, crewed, off any route, and standing at the
+    /// origin - there is no ferry flight.
+    #[serde(rename_all = "camelCase")]
+    AcceptCharter {
+        charter_id: String,
+        aircraft_id: String,
+    },
+
     /// Fixes the price of a volume of fuel a day for a term. Take or pay:
     /// the volume is bought whether it is burned or not.
     #[serde(rename_all = "camelCase")]
@@ -145,6 +154,14 @@ pub enum Rejection {
     #[error("only {held} bays can be closed at {airport}")]
     #[serde(rename_all = "camelCase")]
     NotThatManyBays { airport: String, held: u32 },
+    #[error("the aircraft is at {at}, the job starts at {needed}")]
+    #[serde(rename_all = "camelCase")]
+    AircraftElsewhere { at: String, needed: String },
+    #[error("{seats} seats will not carry {passengers} passengers")]
+    #[serde(rename_all = "camelCase")]
+    AircraftTooSmall { seats: u32, passengers: u32 },
+    #[error("that charter is no longer on the board")]
+    CharterGone,
     #[error("unknown staff role: {role}")]
     #[serde(rename_all = "camelCase")]
     UnknownRole { role: String },

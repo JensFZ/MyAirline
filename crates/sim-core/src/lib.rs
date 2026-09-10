@@ -8,6 +8,7 @@
 
 pub mod bridge_id;
 pub mod catalog;
+pub mod charter;
 pub mod command;
 pub mod credit;
 pub mod event;

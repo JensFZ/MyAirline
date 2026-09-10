@@ -7,7 +7,8 @@
 //! Usage: `cargo run --release -p sim-testbench -- [years] [seed]`
 //! Optional: `--sweep` for the fare curve, `--base` for the hangar comparison,
 //! `--ads` for the advertising curve, `--fuel` for what hedging is worth,
-//! `--scores` for how the rivals rank their options.
+//! `--charter` for whether the board is worth an aeroplane, `--scores` for how
+//! the rivals rank their options.
 
 use sim_core::{new_campaign, Command, Content, Date};
 use std::time::Instant;
@@ -610,6 +611,145 @@ fn fuel_sweep(years: u32) {
     }
 }
 
+/// Whether the charter board is worth an aeroplane.
+///
+/// The board exists to give a spare aircraft something to do, and every
+/// standing cost in the game says an idle one is expensive. So the question is
+/// not "do charters pay" but "does an aircraft that works the board beat not
+/// owning it" - which needs all three arms, because the middle one is the
+/// mistake the board is supposed to rescue.
+fn charter_sweep(years: u32) {
+    use sim_content::Content;
+    println!();
+    println!("charter board: {years} year(s), one scripted airline");
+    println!(
+        "{:>22}  {:>9}  {:>13}  {:>13}  {:>13}",
+        "fleet", "charters", "charter/yr", "result/yr", "cash at the end"
+    );
+
+    for (label, spare, work) in [
+        ("as scripted", false, false),
+        ("+ idle aircraft", true, false),
+        ("+ aircraft on charter", true, true),
+    ] {
+        let mut sim = new_campaign(
+            "Charter Air",
+            "EDDF",
+            Date {
+                year: 2000,
+                month: 1,
+                day: 1,
+            },
+            20_260_906,
+            Content::embedded().expect("content"),
+        )
+        .expect("campaign starts");
+
+        for (from, to, price, frequency) in OPENING {
+            sim.apply(Command::OpenRoute {
+                origin: (*from).into(),
+                destination: (*to).into(),
+                price: *price,
+                daily_frequency: *frequency,
+            });
+        }
+        let snap = sim.snapshot();
+        for (aircraft, route) in snap.aircraft.iter().zip(snap.routes.iter()) {
+            sim.apply(Command::AssignAircraft {
+                aircraft_id: aircraft.id.clone(),
+                route_id: route.id.clone(),
+            });
+        }
+
+        if spare {
+            let before = sim.world().aircraft.len();
+            sim.apply(Command::BuyAircraft {
+                type_id: "rj-70".into(),
+            });
+            assert_eq!(
+                sim.world().aircraft.len(),
+                before + 1,
+                "the spare aircraft was refused - the comparison would measure nothing"
+            );
+            for role in sim.snapshot().staff {
+                if role.required > role.employed {
+                    sim.apply(Command::HireStaff {
+                        role: role.role.clone(),
+                        count: role.required - role.employed,
+                    });
+                }
+            }
+        }
+
+        let mut taken = 0u32;
+        for _ in 0..(years * 365) {
+            if work {
+                // Greedy: the best-paying job the fleet can actually fly
+                // today. A player would think harder; this is the floor.
+                let snapshot = sim.snapshot();
+                let best = snapshot
+                    .charters
+                    .iter()
+                    .filter(|charter| !charter.ready_aircraft.is_empty())
+                    .max_by(|a, b| a.fee.total_cmp(&b.fee));
+                if let Some(charter) = best {
+                    let id = charter.id.clone();
+                    sim.apply(Command::AcceptCharter {
+                        charter_id: id.clone(),
+                        aircraft_id: charter.ready_aircraft[0].clone(),
+                    });
+                    // Count what was actually taken on, not what was tried:
+                    // the first version of this counted the attempts, and a
+                    // fleet that had quietly stopped being able to fly still
+                    // reported five hundred jobs.
+                    let accepted = sim
+                        .snapshot()
+                        .charters
+                        .iter()
+                        .any(|c| c.id == id && c.aircraft_id.is_some());
+                    if accepted {
+                        taken += 1;
+                    }
+                }
+            }
+            sim.apply(Command::SkipDay);
+            // Only the scheduled aircraft is kept flying: putting the spare
+            // one on a route would measure a second route rather than the
+            // board.
+            keep_the_scheduled_fleet_flying(&mut sim);
+        }
+
+        let history = &sim.world().history;
+        let days = history.len().max(1) as f64;
+        let charter: f64 = history.iter().map(|d| d.charter_revenue.units()).sum();
+        let result: f64 = history.iter().map(|d| d.profit().units()).sum();
+        println!(
+            "{label:>22}  {taken:>9}  {:>13.0}  {:>13.0}  {:>13.0}",
+            charter / days * 365.0,
+            result / days * 365.0,
+            sim.world().airline.cash.units(),
+        );
+    }
+}
+
+/// Like `keep_the_fleet_flying`, but it never assigns an aircraft to a route -
+/// it only overhauls what is worn. The charter comparison needs the spare
+/// aeroplane to stay spare.
+fn keep_the_scheduled_fleet_flying(sim: &mut sim_core::Sim) {
+    let snap = sim.snapshot();
+    for aircraft in &snap.aircraft {
+        // Everything worn goes to the shop, spare aircraft included. Leaving
+        // the spare one out was how the first run of this comparison ended
+        // with an aeroplane too worn to be allowed to depart, quietly taking
+        // no more work for eight years.
+        if aircraft.status == "idle" && aircraft.condition < 55.0 {
+            sim.apply(Command::SendToMaintenance {
+                aircraft_id: aircraft.id.clone(),
+            });
+        }
+    }
+}
+
 /// Markets to run a comparison across. Fuel is the first thing in the game
 /// whose answer depends on which way the dice fell, so one run cannot answer
 /// anything about it.
@@ -891,6 +1031,10 @@ fn main() {
 
     if std::env::args().any(|arg| arg == "--sweep") {
         price_sweep(years.max(1), seed);
+    }
+
+    if std::env::args().any(|arg| arg == "--charter") {
+        charter_sweep(years.max(1));
     }
 
     if std::env::args().any(|arg| arg == "--fuel") {

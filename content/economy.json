@@ -94,5 +94,15 @@
     "ceiling": 1.75,
     "contract_premium_per_month": 0.002,
     "max_contract_days": 365
+  },
+  "charter": {
+    "offers_per_day": 1.2,
+    "max_open": 8,
+    "fee_premium": 1.35,
+    "fee_spread": 0.25,
+    "penalty_share": 0.5,
+    "min_days": 3,
+    "max_days": 12,
+    "rival_interest": 0.2
   }
 }

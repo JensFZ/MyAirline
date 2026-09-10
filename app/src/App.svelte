@@ -23,6 +23,7 @@
   import Airports from './screens/Airports.svelte';
   import Marketing from './screens/Marketing.svelte';
   import Suppliers from './screens/Suppliers.svelte';
+  import Charter from './screens/Charter.svelte';
   import SaveDialog from './screens/SaveDialog.svelte';
   import LiveView from './live/LiveView.svelte';
   import Icon from './lib/art/Icon.svelte';
@@ -48,6 +49,7 @@
     { id: 'market', label: 'Flugzeugmarkt', icon: 'market', group: 'wirtschaft' },
     { id: 'marketing', label: 'Marketing', icon: 'marketing', group: 'wirtschaft' },
     { id: 'suppliers', label: 'Lieferanten', icon: 'suppliers', group: 'wirtschaft' },
+    { id: 'charter', label: 'Charter', icon: 'charter', group: 'wirtschaft' },
     { id: 'competition', label: 'Konkurrenz', icon: 'credit', group: 'wirtschaft' },
     { id: 'finance', label: 'Finanzen', icon: 'finance', group: 'wirtschaft' },
   ];
@@ -203,6 +205,8 @@
           <Marketing {game} />
         {:else if game.screen === 'suppliers'}
           <Suppliers {game} />
+        {:else if game.screen === 'charter'}
+          <Charter {game} />
         {:else if game.screen === 'competition'}
           <Competition {game} />
         {:else if game.screen === 'finance'}

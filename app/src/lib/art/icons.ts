@@ -77,6 +77,11 @@ export const icons = {
       'M19.2 7.2 a7.4 7.4 0 0 1 0 9.6',
     ],
   },
+  charter: {
+    // A clipboard: the board work is posted on. The clip at the top is what
+    // stops it reading as a plain rectangle at 15 px.
+    s: ['M5.6 5.4 h12.8 v13.2 h-12.8 z', 'M9.4 5.4 v-1.6 h5.2 v1.6 z', 'M9 10.4 h6', 'M9 14 h6'],
+  },
   suppliers: {
     // A fuel drum, seen from the side: two hoops and a lid line. The hoops are
     // what make it a drum rather than a box at 15 px.
