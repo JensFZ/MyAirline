@@ -373,9 +373,12 @@ mod tests {
                 .any(|e| matches!(e, crate::Event::CommandRejected { .. })),
             "the starter fleet should support this loan: {events:?}"
         );
-        assert_eq!(
-            FinanceReport::of(sim.world(), sim.content()).cash,
-            before + borrowed,
+        // To the cent, not to the bit: both sides are fixed-point money read
+        // out as f64, and `before + borrowed` rounds differently from the sum
+        // the ledger arrived at. Exact equality passed only for as long as the
+        // numbers happened to be small enough.
+        assert!(
+            (FinanceReport::of(sim.world(), sim.content()).cash - (before + borrowed)).abs() < 0.01,
             "borrowing puts the cash on the balance immediately"
         );
 

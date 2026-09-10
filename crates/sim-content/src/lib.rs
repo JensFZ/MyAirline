@@ -207,11 +207,42 @@ pub struct MarketingParams {
     pub max_utility: f64,
 }
 
+/// The fuel market. See `sim_econ::fuel`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FuelParams {
+    /// The price the market wanders around, per litre.
+    pub mean_price: f64,
+    /// How much of the gap back to the mean is closed in a day. A slow pull:
+    /// fuel spends months away from its average, which is exactly why an
+    /// airline hedges rather than waiting it out.
+    pub reversion: f64,
+    /// The size of a day's move, as a share of the current price.
+    pub volatility: f64,
+    /// How far the price may wander, as multiples of the mean. A band rather
+    /// than a free walk: an unbounded series eventually produces a year that
+    /// is not a fuel shock but a broken economy.
+    pub floor: f64,
+    pub ceiling: f64,
+    /// What a supplier charges above spot for fixing a price, per 30 days of
+    /// term. Certainty is the product being sold, and it is not free.
+    pub contract_premium_per_month: f64,
+    /// The longest term on offer.
+    pub max_contract_days: u32,
+}
+
+impl FuelParams {
+    /// What a supplier quotes today for a fixed price over `days`.
+    pub fn contract_price(&self, spot: f64, days: u32) -> f64 {
+        spot * (1.0 + self.contract_premium_per_month * days as f64 / 30.0)
+    }
+}
+
 /// Tunable numbers the economy model reads. Kept out of the code so balancing
 /// is a data change reviewed on its own.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EconomyParams {
-    /// Currency units per litre of jet fuel at campaign start.
+    /// Currency units per litre of jet fuel at campaign start. The market
+    /// walks away from here on day one - see `fuel`.
     pub fuel_price_per_litre: f64,
     /// Crew cost per block hour and seat.
     pub crew_cost_per_block_hour: f64,
@@ -255,6 +286,9 @@ pub struct EconomyParams {
 
     /// Advertising.
     pub marketing: MarketingParams,
+
+    /// The fuel market.
+    pub fuel: FuelParams,
 
     /// Annual interest an airline with no debt pays.
     pub loan_base_rate: f64,

@@ -49,6 +49,22 @@ impl Personality {
         }
     }
 
+    /// How much of its fuel burn this airline fixes when it hedges.
+    ///
+    /// Character again, and the same trade every time: certainty costs a
+    /// premium, so the profiles that cannot absorb a bad year buy more of it.
+    /// The incumbent hedges most - it has one region and nowhere to run - and
+    /// the expansionist least, because it would rather spend the money on
+    /// another route.
+    pub fn hedge_share(self) -> f64 {
+        match self {
+            Personality::LowCost => 0.5,
+            Personality::Premium => 0.4,
+            Personality::RegionalIncumbent => 0.7,
+            Personality::Expansionist => 0.2,
+        }
+    }
+
     /// The share of turnover this airline spends on advertising.
     ///
     /// Around a point or two of revenue is what airlines really spend, and the

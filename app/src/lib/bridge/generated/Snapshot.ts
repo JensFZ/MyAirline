@@ -2,6 +2,8 @@
 import type { AircraftView } from "./AircraftView";
 import type { AirportSlotView } from "./AirportSlotView";
 import type { CompetitorView } from "./CompetitorView";
+import type { FuelContractView } from "./FuelContractView";
+import type { FuelQuoteView } from "./FuelQuoteView";
 import type { LedgerView } from "./LedgerView";
 import type { RouteView } from "./RouteView";
 import type { StaffRoleView } from "./StaffRoleView";
@@ -20,7 +22,19 @@ brand: number, brandTarget: number, marketingBudget: number,
 /**
  * Daily spend that would buy half of what money can buy, at this size.
  */
-marketingReachCost: number, homeBase: string, today: LedgerView, aircraft: Array<AircraftView>, routes: Array<RouteView>, 
+marketingReachCost: number, homeBase: string, 
+/**
+ * What fuel costs today, and what it has cost - trimmed to half a year,
+ * which is as much as any chart on a management screen can show.
+ */
+fuelSpot: number, fuelHistory: Array<number>, 
+/**
+ * Litres a day the airline has been burning lately, and what it would
+ * burn if everything flew as scheduled. Both, because the gap between
+ * them is the trap: a take-or-pay hedge sized on the plan buys the
+ * difference every day and pours it away.
+ */
+fuelBurnRecent: number, fuelBurnPlanned: number, fuelContracts: Array<FuelContractView>, fuelQuotes: Array<FuelQuoteView>, today: LedgerView, aircraft: Array<AircraftView>, routes: Array<RouteView>, 
 /**
  * The rivals, with yesterday's share of the market. Small enough to ride
  * along with every snapshot - eight airlines, not eight hundred - and the

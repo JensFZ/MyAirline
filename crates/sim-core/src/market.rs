@@ -32,6 +32,15 @@ const MAX_AI_ROUTES: usize = 20;
 /// list, and an airline with a dozen hubs is not a strategy either.
 const MAX_ORIGINS: usize = 4;
 
+/// How cheap fuel has to look before a rival fixes its price. Below the
+/// long-run mean and no higher: certainty bought at the top of the market is
+/// the expensive kind.
+const HEDGE_TRIGGER: f64 = 0.95;
+
+/// How long a rival fixes it for. Half a year - long enough to matter, short
+/// enough that a rival is not still paying last decade's price.
+const HEDGE_DAYS: u32 = 180;
+
 /// Cash a rival keeps back rather than spending on another route.
 const CASH_RESERVE: f64 = 8_000_000.0;
 
@@ -268,6 +277,7 @@ pub fn candidate_report(world: &World, content: &Content, index: usize) -> Vec<C
 
 /// Books a rival's day: what it carried, earned and spent.
 pub fn settle_competitors(world: &mut World, content: &Content) {
+    let spot = world.fuel.spot;
     for airline in world.competitors.iter_mut() {
         if airline.bankrupt {
             continue;
@@ -275,6 +285,37 @@ pub fn settle_competitors(world: &mut World, content: &Content) {
         let mut passengers = 0;
         let mut revenue = Money::ZERO;
         let mut costs = Money::ZERO;
+
+        // What fuel costs this airline today. Worked out before the routes are
+        // priced rather than inside the loop, because a hedge covers a share
+        // of the whole day's burn and not a share of every leg: with the
+        // litres known, the effective price is one number, and the take-or-pay
+        // on anything it contracted and did not burn falls out of the same
+        // arithmetic.
+        let burn: f64 = airline
+            .routes
+            .iter()
+            .filter_map(|route| {
+                let aircraft_type = content.aircraft_type(&route.type_id)?;
+                Some(
+                    sim_econ::fuel::litres(route.distance_km, aircraft_type.fuel_per_km)
+                        * (route.daily_frequency * 2) as f64,
+                )
+            })
+            .sum();
+        let fuel_price = match &airline.fuel_hedge {
+            Some(hedge) => {
+                let covered = hedge.litres_per_day.min(burn);
+                let wasted = (hedge.litres_per_day - burn).max(0.0);
+                costs += Money::from_f64(wasted * hedge.price_per_litre);
+                if burn <= 0.0 {
+                    spot
+                } else {
+                    (covered * hedge.price_per_litre + (burn - covered) * spot) / burn
+                }
+            }
+            None => spot,
+        };
 
         for route in airline.routes.iter_mut() {
             let pax = route.pax_today.min(route.daily_seats());
@@ -293,15 +334,13 @@ pub fn settle_competitors(world: &mut World, content: &Content) {
 
             // The same cost functions the player's flights use, applied once
             // per leg rather than once per simulated departure.
-            let per_leg = sim_econ::fuel_cost(
-                route.distance_km,
-                aircraft_type.fuel_per_km,
-                content.economy.fuel_price_per_litre,
-            ) + sim_econ::crew_cost(
-                route.distance_km,
-                aircraft_type.cruise_kmh,
-                content.economy.crew_cost_per_block_hour,
-            );
+            let per_leg =
+                sim_econ::fuel_cost(route.distance_km, aircraft_type.fuel_per_km, fuel_price)
+                    + sim_econ::crew_cost(
+                        route.distance_km,
+                        aircraft_type.cruise_kmh,
+                        content.economy.crew_cost_per_block_hour,
+                    );
             let outbound_fee =
                 sim_econ::movement_fee(aircraft_type.mtow_t, from.movement_fee_per_tonne)
                     + sim_econ::passenger_fee(leg_pax, to.passenger_fee);
@@ -421,6 +460,7 @@ pub fn review_competitors(world: &mut World, content: &Content) {
         let decisions = sim_ai::decide(situation, &reports, &options, &reference);
         apply_decisions(world, content, index, &decisions, &plans, day);
         review_gates(world, content, index);
+        review_fuel(world, content, index);
 
         // The review window closes here, whatever happened.
         for route in world.competitors[index].routes.iter_mut() {
@@ -429,6 +469,45 @@ pub fn review_competitors(world: &mut World, content: &Content) {
             route.window_seats = 0;
         }
     }
+}
+
+/// Whether this airline fixes its fuel price today.
+///
+/// The rule is the one an airline treasurer would recognise and a player can
+/// read off the same screen: hedge when fuel is cheap against its own history,
+/// not when it is dear. Buying certainty at the top of the market is how an
+/// airline locks in the worst price of the decade, and doing it on a rule
+/// keeps the rivals from hedging perfectly - they commit on what the market
+/// has done, like everybody else, and are sometimes wrong.
+fn review_fuel(world: &mut World, content: &Content, index: usize) {
+    if world.competitors[index].fuel_hedge.is_some() {
+        return;
+    }
+    let params = &content.economy.fuel;
+    if world.fuel.spot > params.mean_price * HEDGE_TRIGGER {
+        return;
+    }
+    let airline = &world.competitors[index];
+    let burn: f64 = airline
+        .routes
+        .iter()
+        .filter_map(|route| {
+            let aircraft_type = content.aircraft_type(&route.type_id)?;
+            Some(
+                sim_econ::fuel::litres(route.distance_km, aircraft_type.fuel_per_km)
+                    * (route.daily_frequency * 2) as f64,
+            )
+        })
+        .sum();
+    if burn <= 0.0 {
+        return;
+    }
+    let days = HEDGE_DAYS;
+    world.competitors[index].fuel_hedge = Some(crate::world::FuelContract {
+        litres_per_day: burn * airline.personality.hedge_share(),
+        price_per_litre: params.contract_price(world.fuel.spot, days),
+        days_remaining: days,
+    });
 }
 
 /// Whether this airline takes on or gives up gates today.
@@ -613,7 +692,7 @@ fn held_score(world: &World, content: &Content, index: usize, route: &AiRoute) -
     let per_leg = sim_econ::fuel_cost(
         route.distance_km,
         aircraft_type.fuel_per_km,
-        content.economy.fuel_price_per_litre,
+        world.fuel.spot,
     ) + sim_econ::crew_cost(
         route.distance_km,
         aircraft_type.cruise_kmh,
@@ -813,15 +892,13 @@ fn market_options(
                 let flights = frequency * 2;
                 let daily_seats = aircraft_type.seats * flights;
                 let per_leg =
-                    sim_econ::fuel_cost(
-                        distance,
-                        aircraft_type.fuel_per_km,
-                        content.economy.fuel_price_per_litre,
-                    ) + sim_econ::crew_cost(
-                        distance,
-                        aircraft_type.cruise_kmh,
-                        content.economy.crew_cost_per_block_hour,
-                    ) + sim_econ::movement_fee(aircraft_type.mtow_t, from.movement_fee_per_tonne);
+                    sim_econ::fuel_cost(distance, aircraft_type.fuel_per_km, world.fuel.spot)
+                        + sim_econ::crew_cost(
+                            distance,
+                            aircraft_type.cruise_kmh,
+                            content.economy.crew_cost_per_block_hour,
+                        )
+                        + sim_econ::movement_fee(aircraft_type.mtow_t, from.movement_fee_per_tonne);
                 // Passenger charges are part of what a route costs to run. Leaving
                 // them out made every candidate look better than it was, and the
                 // busiest airports best of all.
@@ -1097,6 +1174,7 @@ pub fn seed_competitors(content: &Content) -> Vec<Competitor> {
                 revenue_yesterday: Money::ZERO,
                 brand: 0.0,
                 gates: std::collections::BTreeMap::new(),
+                fuel_hedge: None,
                 bankrupt: false,
             })
         })

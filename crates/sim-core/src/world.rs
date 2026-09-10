@@ -32,6 +32,24 @@ impl Loan {
     }
 }
 
+/// A fixed-price supply agreement. A forward, not an option: the volume is
+/// bought whether or not it is burned - see `crate::fuel`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FuelContract {
+    pub litres_per_day: f64,
+    pub price_per_litre: f64,
+    pub days_remaining: u32,
+}
+
+/// What fuel costs today, and what it has been costing.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FuelMarket {
+    pub spot: f64,
+    /// Closing prices, newest last, trimmed to two years - the same window the
+    /// day ledger keeps, so the two charts cover the same history.
+    pub history: Vec<f64>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Airline {
     pub name: String,
@@ -62,6 +80,9 @@ pub struct Airline {
     /// anything it could not buy in; it does the same work in-house, for less
     /// and in less time - see `crate::hangars`.
     pub hangars: BTreeMap<AirportId, u32>,
+    /// Fuel bought forward. Held as a list and treated as one pool at a
+    /// volume-weighted price; see `crate::fuel`.
+    pub fuel_contracts: Vec<FuelContract>,
 }
 
 /// People on the books.
@@ -192,6 +213,10 @@ pub struct Route {
 pub struct DayLedger {
     pub revenue: Money,
     pub fuel_cost: Money,
+    /// Litres burned today. Kept beside the money because a hedge is sized in
+    /// litres and settled in litres, and deriving one from the other would
+    /// mean dividing by a price that changes.
+    pub fuel_litres: f64,
     pub crew_cost: Money,
     pub airport_fees: Money,
     pub maintenance_cost: Money,
@@ -311,6 +336,10 @@ pub struct Competitor {
     pub base: AirportId,
     /// 0..=100, moves with load factor exactly as the player's does.
     pub reputation: f32,
+    /// What this airline has bought forward, if anything. One contract at a
+    /// time: a rival hedges its burn or it does not, and a pool of overlapping
+    /// agreements is bookkeeping nobody would ever see.
+    pub fuel_hedge: Option<FuelContract>,
     /// 0..=100, bought exactly as the player's is. A rival that could not
     /// advertise would hand the player a lever nobody else had.
     pub brand: f32,
@@ -339,6 +368,8 @@ pub struct World {
     pub rngs: Rngs,
     pub competitors: Vec<Competitor>,
     /// Accumulates during the current day, reset at midnight.
+    /// What fuel costs, for everybody.
+    pub fuel: FuelMarket,
     pub today: DayLedger,
     /// Kept for the UI's trend charts; trimmed to the last two years.
     pub history: Vec<DayLedger>,
@@ -366,11 +397,18 @@ impl World {
                 staff: Staff::default(),
                 gates: BTreeMap::new(),
                 hangars: BTreeMap::new(),
+                fuel_contracts: Vec::new(),
             },
             aircraft: SlotMap::with_key(),
             routes: SlotMap::with_key(),
             rngs: Rngs::new(seed),
             competitors: Vec::new(),
+            // Filled in by `new_campaign`, which has the content the starting
+            // price comes from.
+            fuel: FuelMarket {
+                spot: 0.0,
+                history: Vec::new(),
+            },
             today: DayLedger::default(),
             history: Vec::new(),
         }

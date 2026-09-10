@@ -12,6 +12,7 @@ pub mod command;
 pub mod credit;
 pub mod event;
 pub mod finance;
+pub mod fuel;
 pub mod hangars;
 pub mod ids;
 pub mod market;

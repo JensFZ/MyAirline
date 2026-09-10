@@ -85,5 +85,14 @@
     "reach_cost_per_seat": 1.2,
     "response_rate": 0.05,
     "max_utility": 0.35
+  },
+  "fuel": {
+    "mean_price": 0.82,
+    "reversion": 0.006,
+    "volatility": 0.03,
+    "floor": 0.6,
+    "ceiling": 1.75,
+    "contract_premium_per_month": 0.002,
+    "max_contract_days": 365
   }
 }

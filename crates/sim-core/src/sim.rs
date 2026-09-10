@@ -209,6 +209,35 @@ impl Sim {
             }
             Command::LeaseGates { airport, count } => self.lease_gates(&airport, count),
             Command::ReleaseGates { airport, count } => self.release_gates(&airport, count),
+            Command::BuyFuelContract {
+                litres_per_day,
+                days,
+            } => {
+                if !litres_per_day.is_finite() || litres_per_day <= 0.0 {
+                    return Err(Rejection::OutOfRange {
+                        what: "litresPerDay".into(),
+                    });
+                }
+                if days == 0 || days > self.content.economy.fuel.max_contract_days {
+                    return Err(Rejection::OutOfRange {
+                        what: "days".into(),
+                    });
+                }
+                let price = self
+                    .content
+                    .economy
+                    .fuel
+                    .contract_price(self.world.fuel.spot, days);
+                self.world
+                    .airline
+                    .fuel_contracts
+                    .push(crate::world::FuelContract {
+                        litres_per_day,
+                        price_per_litre: price,
+                        days_remaining: days,
+                    });
+                Ok(())
+            }
             Command::SetMarketingBudget { daily } => {
                 if !daily.is_finite() || daily < 0.0 {
                     return Err(Rejection::OutOfRange {
@@ -882,11 +911,10 @@ impl Sim {
             }
 
             let fee = sim_econ::movement_fee(aircraft_type.mtow_t, from.movement_fee_per_tonne);
-            let fuel = sim_econ::fuel_cost(
-                distance,
-                aircraft.fuel_per_km,
-                self.content.economy.fuel_price_per_litre,
-            );
+            // What this leg burns, and what those litres actually cost this
+            // airline today: contracted fuel first, the market for the rest.
+            let litres = sim_econ::fuel::litres(distance, aircraft.fuel_per_km);
+            let fuel = crate::fuel::cost_of(&self.world, litres);
             let crew = sim_econ::crew_cost(
                 distance,
                 aircraft.cruise_kmh,
@@ -913,6 +941,7 @@ impl Sim {
             self.world.airline.cash -= fee + fuel + crew;
             self.world.today.airport_fees += fee;
             self.world.today.fuel_cost += fuel;
+            self.world.today.fuel_litres += litres;
             self.world.today.crew_cost += crew;
             self.world.aircraft[id].status = AircraftStatus::InFlight {
                 minutes_remaining: flight_minutes,
@@ -998,6 +1027,12 @@ impl Sim {
             }
         }
 
+        // Fuel that was contracted and not burned. Owed like the rest of the
+        // standing costs, and on the fuel line where it belongs: it is fuel,
+        // bought and poured away.
+        let wasted = crate::fuel::end_day(&mut self.world, &self.content);
+        self.world.today.fuel_cost += wasted;
+
         // Advertising, on the same terms again - and this one buys nothing at
         // all except the chance of being thought of.
         let marketing = crate::marketing::spend_day(&mut self.world, &self.content);
@@ -1073,6 +1108,9 @@ pub fn new_campaign(
         start_date,
         seed,
     );
+    // The market opens where content says and walks from there.
+    world.fuel.spot = content.economy.fuel_price_per_litre;
+    world.fuel.history.push(world.fuel.spot);
     world.competitors = crate::market::seed_competitors(&content);
     crate::market::build_initial_networks(&mut world, &content);
     let mut sim = Sim::new(world, content);

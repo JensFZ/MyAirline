@@ -81,6 +81,11 @@ pub enum Command {
     #[serde(rename_all = "camelCase")]
     SetMarketingBudget { daily: f64 },
 
+    /// Fixes the price of a volume of fuel a day for a term. Take or pay:
+    /// the volume is bought whether it is burned or not.
+    #[serde(rename_all = "camelCase")]
+    BuyFuelContract { litres_per_day: f64, days: u32 },
+
     /// Borrows against the fleet. The rate depends on how much of it is
     /// already mortgaged.
     #[serde(rename_all = "camelCase")]

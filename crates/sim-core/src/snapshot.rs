@@ -30,6 +30,18 @@ pub struct Snapshot {
     /// Daily spend that would buy half of what money can buy, at this size.
     pub marketing_reach_cost: f64,
     pub home_base: String,
+    /// What fuel costs today, and what it has cost - trimmed to half a year,
+    /// which is as much as any chart on a management screen can show.
+    pub fuel_spot: f64,
+    pub fuel_history: Vec<f64>,
+    /// Litres a day the airline has been burning lately, and what it would
+    /// burn if everything flew as scheduled. Both, because the gap between
+    /// them is the trap: a take-or-pay hedge sized on the plan buys the
+    /// difference every day and pours it away.
+    pub fuel_burn_recent: f64,
+    pub fuel_burn_planned: f64,
+    pub fuel_contracts: Vec<FuelContractView>,
+    pub fuel_quotes: Vec<FuelQuoteView>,
     pub today: LedgerView,
     pub aircraft: Vec<AircraftView>,
     pub routes: Vec<RouteView>,
@@ -115,6 +127,29 @@ pub struct AirportSlotView {
     /// What one more bay would cost to build, and to hold for a day.
     pub bay_build_cost: f64,
     pub bay_daily_cost: f64,
+}
+
+/// One fixed-price supply agreement the airline holds.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct FuelContractView {
+    pub litres_per_day: f64,
+    pub price_per_litre: f64,
+    pub days_remaining: u32,
+}
+
+/// What a supplier is asking today for a given term.
+///
+/// Quoted here rather than left to the UI to work out: the premium curve is
+/// the product being sold, and a second copy of it in the front end would be
+/// one that could disagree with the price the command actually charges.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct FuelQuoteView {
+    pub days: u32,
+    pub price_per_litre: f64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -209,6 +244,31 @@ impl Snapshot {
             marketing_budget: world.airline.marketing_budget.units(),
             marketing_reach_cost: crate::marketing::reach_cost(world, content),
             home_base: world.airline.home_base.to_string(),
+            fuel_spot: world.fuel.spot,
+            fuel_history: {
+                let history = &world.fuel.history;
+                history[history.len().saturating_sub(180)..].to_vec()
+            },
+            fuel_burn_recent: crate::fuel::recent_burn(world, content),
+            fuel_burn_planned: crate::fuel::planned_burn(world, content),
+            fuel_contracts: world
+                .airline
+                .fuel_contracts
+                .iter()
+                .map(|contract| FuelContractView {
+                    litres_per_day: contract.litres_per_day,
+                    price_per_litre: contract.price_per_litre,
+                    days_remaining: contract.days_remaining,
+                })
+                .collect(),
+            fuel_quotes: [30u32, 90, 180, 365]
+                .into_iter()
+                .filter(|days| *days <= content.economy.fuel.max_contract_days)
+                .map(|days| FuelQuoteView {
+                    days,
+                    price_per_litre: content.economy.fuel.contract_price(world.fuel.spot, days),
+                })
+                .collect(),
             today: LedgerView {
                 revenue: world.today.revenue.units(),
                 expenses: world.today.expenses().units(),

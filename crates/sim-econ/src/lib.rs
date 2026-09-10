@@ -151,6 +151,37 @@ pub fn allocate_passengers(
         .collect()
 }
 
+/// The fuel market.
+///
+/// Fuel was a constant for the whole of the game so far, which made the
+/// largest variable cost an airline has the one thing it never had to think
+/// about. A price that moves turns it into a risk, and a risk is something an
+/// airline can choose to carry or to lay off.
+///
+/// The walk is mean-reverting rather than free: fuel has a long-run level it
+/// keeps coming back to, and a series without that pull eventually wanders
+/// somewhere that is not a fuel shock but a broken economy. The pull is slow
+/// on purpose - months, not weeks - because an airline that could simply wait
+/// out a spike would never need to hedge.
+pub mod fuel {
+    use sim_content::FuelParams;
+
+    /// One day of the market. `shock` is a draw in -1..=1.
+    pub fn step(spot: f64, shock: f64, params: &FuelParams) -> f64 {
+        let pulled = spot + (params.mean_price - spot) * params.reversion;
+        let moved = pulled * (1.0 + params.volatility * shock.clamp(-1.0, 1.0));
+        moved.clamp(
+            params.mean_price * params.floor,
+            params.mean_price * params.ceiling,
+        )
+    }
+
+    /// Litres burned flying `distance_km`.
+    pub fn litres(distance_km: f32, fuel_per_km: f32) -> f64 {
+        (distance_km.max(0.0) * fuel_per_km.max(0.0)) as f64
+    }
+}
+
 /// Advertising.
 ///
 /// Reputation is what flying with an airline is actually like: it is earned

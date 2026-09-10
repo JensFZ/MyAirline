@@ -6,8 +6,8 @@
 //!
 //! Usage: `cargo run --release -p sim-testbench -- [years] [seed]`
 //! Optional: `--sweep` for the fare curve, `--base` for the hangar comparison,
-//! `--ads` for the advertising curve, `--scores` for how the rivals rank their
-//! options.
+//! `--ads` for the advertising curve, `--fuel` for what hedging is worth,
+//! `--scores` for how the rivals rank their options.
 
 use sim_core::{new_campaign, Command, Content, Date};
 use std::time::Instant;
@@ -469,6 +469,152 @@ fn ad_sweep_at(years: u32, seed: u64, bigger: bool) {
     }
 }
 
+/// What hedging fuel is worth, and how much of it to buy.
+///
+/// The wrong question is "does hedging make money" - it should not, on
+/// average, because the premium is exactly what a supplier charges for taking
+/// the risk. The right question is what it does to the spread: an airline
+/// hedges to make bad years survivable, not good ones better.
+///
+/// The share is the decision, and take-or-pay is why. A contract for the
+/// average day's burn still wastes fuel on every below-average day, and buys
+/// nothing back on the days above it - so a full hedge is not the safe end of
+/// the range, it is its own kind of mistake. Measured across several markets,
+/// because with a moving price one run answers nothing.
+fn fuel_sweep(years: u32) {
+    use sim_content::Content;
+    println!();
+    println!(
+        "fuel: hedging {} different markets, {years} year(s) each",
+        SEEDS.len()
+    );
+    // The spread that matters is between one year and the next inside a
+    // single campaign, not between one decade and another: an airline hedges
+    // so that a bad year is survivable, and it never gets to run the decade
+    // twice. Measuring across markets - the first thing tried here - reported
+    // a flat line for every share, because a layered hedge tracks the market
+    // over ten years almost exactly and only smooths what happens inside them.
+    println!(
+        "{:>11}  {:>9}  {:>12}  {:>13}  {:>13}  {:>13}",
+        "policy", "contracts", "fuel/yr", "result/yr", "worst year", "best-worst"
+    );
+
+    // Four policies rather than four volumes. Always-hedging is insurance and
+    // prices like insurance: measured, it narrows the spread by about what the
+    // premium costs, which is a fair trade and not a lever. Buying only when
+    // the market is cheap against its own history is the thing a player can
+    // actually be good at - and it is the same rule the rivals follow, so the
+    // player is not being offered a lever nobody else has.
+    for (label, share, timed) in [
+        ("never", 0.0, false),
+        ("always 60%", 0.6, false),
+        ("cheap 60%", 0.6, true),
+        ("cheap 100%", 1.0, true),
+    ] {
+        let mut results: Vec<(f64, f64, f64)> = Vec::new();
+        let mut fuel_total = 0.0;
+        let mut contracts = 0u32;
+        for seed in SEEDS {
+            let mut sim = new_campaign(
+                "Fuel Air",
+                "EDDF",
+                Date {
+                    year: 2000,
+                    month: 1,
+                    day: 1,
+                },
+                *seed,
+                Content::embedded().expect("content"),
+            )
+            .expect("campaign starts");
+
+            for (from, to, price, frequency) in OPENING {
+                sim.apply(Command::OpenRoute {
+                    origin: (*from).into(),
+                    destination: (*to).into(),
+                    price: *price,
+                    daily_frequency: *frequency,
+                });
+            }
+            let snap = sim.snapshot();
+            for (aircraft, route) in snap.aircraft.iter().zip(snap.routes.iter()) {
+                sim.apply(Command::AssignAircraft {
+                    aircraft_id: aircraft.id.clone(),
+                    route_id: route.id.clone(),
+                });
+            }
+
+            let mut yearly: Vec<f64> = Vec::new();
+            let mut running = 0.0;
+            let mut bought = 0u32;
+            for day in 0..(years * 365) {
+                // Layered: every quarter, fix a quarter of the target volume
+                // for the next year. Four contracts run at once, entered on
+                // four different days, so what the airline pays is an average
+                // of four markets rather than a bet on one morning - which is
+                // the whole difference between a hedging policy and a punt.
+                let cheap = sim.snapshot().fuel_spot
+                    <= Content::embedded()
+                        .expect("content")
+                        .economy
+                        .fuel
+                        .mean_price
+                        * 0.95;
+                if share > 0.0 && day % 90 == 0 && (!timed || cheap) {
+                    let burn = sim.snapshot().fuel_burn_recent;
+                    let before = sim.world().airline.fuel_contracts.len();
+                    sim.apply(Command::BuyFuelContract {
+                        litres_per_day: burn * share / 4.0,
+                        days: 360,
+                    });
+                    assert_eq!(
+                        sim.world().airline.fuel_contracts.len(),
+                        before + 1,
+                        "the contract was refused - the comparison would measure nothing"
+                    );
+                    bought += 1;
+                }
+                sim.apply(Command::SkipDay);
+                keep_the_fleet_flying(&mut sim);
+                if let Some(closed) = sim.world().history.last() {
+                    running += closed.profit().units();
+                }
+                if (day + 1) % 365 == 0 {
+                    yearly.push(running);
+                    running = 0.0;
+                }
+            }
+
+            let history = &sim.world().history;
+            let days = history.len().max(1) as f64;
+            fuel_total += history.iter().map(|d| d.fuel_cost.units()).sum::<f64>() / days * 365.0;
+            let worst = yearly.iter().cloned().fold(f64::MAX, f64::min);
+            let best = yearly.iter().cloned().fold(f64::MIN, f64::max);
+            contracts += bought;
+            results.push((
+                yearly.iter().sum::<f64>() / yearly.len().max(1) as f64,
+                worst,
+                best - worst,
+            ));
+        }
+
+        let count = results.len() as f64;
+        println!(
+            "{label:>11}  {:>9.1}  {:>12.0}  {:>13.0}  {:>13.0}  {:>13.0}",
+            contracts as f64 / SEEDS.len() as f64,
+            fuel_total / SEEDS.len() as f64,
+            results.iter().map(|r| r.0).sum::<f64>() / count,
+            results.iter().map(|r| r.1).sum::<f64>() / count,
+            results.iter().map(|r| r.2).sum::<f64>() / count,
+        );
+    }
+}
+
+/// Markets to run a comparison across. Fuel is the first thing in the game
+/// whose answer depends on which way the dice fell, so one run cannot answer
+/// anything about it.
+const SEEDS: &[u64] = &[20_260_906, 7, 12_345, 777, 99_991, 4_242];
+
 fn main() {
     let mut args = std::env::args().skip(1);
     let years: u32 = args.next().and_then(|a| a.parse().ok()).unwrap_or(10);
@@ -508,9 +654,12 @@ fn main() {
     }
 
     println!(
-        "{:>5}  {:>14}  {:>14}  {:>14}  {:>7}  {:>10}  {:>7}  {:>7}",
-        "year", "cash", "revenue", "profit", "margin", "pax", "load", "wages"
+        "{:>5}  {:>14}  {:>14}  {:>14}  {:>7}  {:>10}  {:>7}  {:>7}  {:>6}",
+        "year", "cash", "revenue", "profit", "margin", "pax", "load", "wages", "fuel"
     );
+    // Fuel is printed per year from here on: a balance figure that drifts for
+    // no visible reason is the kind of thing that gets blamed on the demand
+    // model for a week.
     let started = Instant::now();
     let total_days = years * 365;
 
@@ -552,7 +701,7 @@ fn main() {
         let expenses: f64 = recent.iter().map(|d| d.expenses().units()).sum();
         let wages: f64 = recent.iter().map(|d| d.staff_cost.units()).sum();
         println!(
-            "{year:>5}  {:>14.0}  {revenue:>14.0}  {profit:>14.0}  {:>6.1}%  {pax:>10}  {:>6.1}%  {:>6.1}%",
+            "{year:>5}  {:>14.0}  {revenue:>14.0}  {profit:>14.0}  {:>6.1}%  {pax:>10}  {:>6.1}%  {:>6.1}%  {:>6.2}",
             world.airline.cash.units(),
             if revenue > 0.0 {
                 profit / revenue * 100.0
@@ -564,7 +713,8 @@ fn main() {
                 wages / expenses * 100.0
             } else {
                 0.0
-            }
+            },
+            world.fuel.spot,
         );
     }
 
@@ -741,6 +891,10 @@ fn main() {
 
     if std::env::args().any(|arg| arg == "--sweep") {
         price_sweep(years.max(1), seed);
+    }
+
+    if std::env::args().any(|arg| arg == "--fuel") {
+        fuel_sweep(years.max(1));
     }
 
     if std::env::args().any(|arg| arg == "--ads") {

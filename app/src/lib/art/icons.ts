@@ -77,6 +77,11 @@ export const icons = {
       'M19.2 7.2 a7.4 7.4 0 0 1 0 9.6',
     ],
   },
+  suppliers: {
+    // A fuel drum, seen from the side: two hoops and a lid line. The hoops are
+    // what make it a drum rather than a box at 15 px.
+    s: ['M6.4 5.6 h11.2 v12.8 h-11.2 z', 'M6.4 9.8 h11.2', 'M6.4 14.2 h11.2', 'M9 5.6 v12.8'],
+  },
   menu: { s: ['M3.6 7 h16.8', 'M3.6 12 h16.8', 'M3.6 17 h16.8'] },
 
   // --- time control -------------------------------------------------------

@@ -18,6 +18,7 @@ pub enum Stream {
     Events,
     Ai,
     Maintenance,
+    Fuel,
 }
 
 impl Stream {
@@ -32,6 +33,7 @@ impl Stream {
             Stream::Events => 0x05,
             Stream::Ai => 0x06,
             Stream::Maintenance => 0x07,
+            Stream::Fuel => 0x08,
         }
     }
 }
@@ -41,14 +43,14 @@ pub struct Rngs {
     seed: u64,
     /// Draw counter per stream, so state survives save/load without
     /// serialising the generators themselves.
-    draws: [u64; 7],
+    draws: [u64; 8],
 }
 
 impl Rngs {
     pub fn new(seed: u64) -> Self {
         Self {
             seed,
-            draws: [0; 7],
+            draws: [0; 8],
         }
     }
 

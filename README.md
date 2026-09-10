@@ -487,7 +487,7 @@ respectively, so neither has been run on a device yet.
 M2 is complete: hub, network, fleet, aircraft market, finance, the live map,
 and saves that survive closing the game.
 
-Not yet built: suppliers and the fuel market, the charter market and events. Rivals lease gates on the same terms the player does; they still do
+Not yet built: the charter market and events. Rivals lease gates on the same terms the player does; they still do
 not build hangars, and the reason is measured rather than assumed — see
 *Hangars for rivals: what stopped it* below.
 
@@ -642,6 +642,68 @@ invents no capacity, that using reserved room does not take a second bite, that
 a full airport offers none, and that giving one back stops the lease without
 refunding the setup. The reference player never congests its own hub, so there
 is nothing to measure there and the README does not pretend otherwise.
+
+### The fuel market
+
+Fuel is the largest variable cost an airline has, and for most of this game's
+life it was a constant — which made it the one cost nobody ever had to think
+about. It walks now: mean-reverting, banded, drawn from a stream of its own so
+adding it did not shift any other random sequence in the game. Over a reference
+decade it trades between 0.56 and 0.96, and the player's annual result moves
+between 8.4 M and 9.4 M on that alone, where it used to be flat to four
+figures.
+
+A **contract** fixes a price for a volume a day over a term. It is a forward,
+not an option — **take or pay**. Fuel bought and not burned is still bought,
+and that single property is what shapes every decision on the screen.
+
+**What it cost to find that out.** The first measurement had hedging 29 % more
+expensive than paying spot, which is not a premium, it is a bug. It was not:
+the sweep was sizing the hedge on *planned* burn, and a fleet never flies its
+plan. Fixed by hedging against what the airline actually burned lately — and
+then a second, subtler version of the same thing appeared. Even sized on the
+*average* day, a take-or-pay contract wastes fuel on every below-average day
+and buys nothing back on the days above it. A hedge for 100 % of average burn
+is not the safe end of the range; it is its own mistake. Both traps are now in
+front of the player: the screen shows what was flown and what was planned side
+by side, and warns in as many words when the volume goes past it.
+
+**What hedging is worth** (`--fuel`, six different markets, ten years each,
+layered quarterly contracts so the price paid is an average of four entry days
+rather than a bet on one morning):
+
+| Policy | Contracts | Fuel/yr | Result/yr | Worst year | Best − worst |
+|---|---:|---:|---:|---:|---:|
+| never | 0 | 2 486 183 | 8 887 429 | 8 064 875 | 1 215 588 |
+| always 60 % | 41 | 2 531 009 | 8 856 922 | 8 052 940 | **1 169 655** |
+| cheap 60 % | 15 | 2 472 815 | 8 917 414 | 8 069 122 | 1 220 489 |
+| cheap 100 % | 15 | 2 464 269 | **8 937 006** | **8 071 954** | 1 243 162 |
+
+Hedging *always* is insurance and prices like insurance: it narrows the
+year-to-year spread by about what the premium costs, and leaves the airline
+slightly poorer. Hedging *when fuel is cheap against its own history* is the
+thing a player can be good at — worth +50 k a year against never hedging, and
++80 k against doing it on a timer. That is the same rule the rivals follow, so
+it is not a lever the player has and nobody else does.
+
+Two earlier metrics were thrown away before that table was believable. The
+spread *across* markets was flat for every policy — a layered hedge tracks a
+decade almost exactly and only smooths what happens inside it — and a single
+annual contract made the spread *wider*, because paying spot every day already
+averages 365 prices and replacing that with one morning's price is not a hedge.
+
+**The rivals hedge too**, by the same rule and with a share set by profile:
+RegionalIncumbent 70 %, LowCost 50 %, Premium 40 %, Expansionist 20 % — the
+ones with nowhere to run buy the most certainty. Their route ranking prices
+fuel at today's market rather than a constant, so an expensive year makes them
+plan more conservatively, as it should.
+
+**What it cost the ecosystem.** Baltic Wings, the smallest low-cost carrier,
+no longer survives the decade — and it dies at every volatility setting tried,
+including the mildest, so it is the moving price itself and not its size. A
+thin-margin airline that cannot absorb a fuel spike is a realistic casualty,
+and the market is otherwise healthier than before: 16 city pairs flown by more
+than one airline against 15, and 32 of 138 services facing a competitor.
 
 ### Marketing
 
