@@ -52,11 +52,16 @@ acht Content-Namen ein.
 Streckenkonflikt in `Network` (dort zeigt `RouteView.competing_offers` heute nur
 eine Zahl) · `TitleBar` für die eigene Airline.
 
-### A2 · Persönlichkeits-Portraits (Raster)
+### A2 · Persönlichkeits-Portraits (Raster, mit Vektor-Stufe dazwischen)
 
-Acht Prompts in [art-prompts.md](art-prompts.md#1-konkurrenz-portraits).
-Fehlt die Datei, rendert `Portrait.svelte` das Wappen aus A1 groß — das Spiel
-funktioniert vollständig ohne Raster-Assets und wird mit ihnen besser.
+Acht Prompts in [art-prompts.md](art-prompts.md#1-konkurrenz-portraits) — für
+den Fall, dass sie einmal extern erzeugt werden. Da diesem Projekt kein
+Bildgenerator zur Verfügung steht, sind die acht Figuren zusätzlich als
+Vektorgrafik gezeichnet (`portrait-art.ts`): dieselbe Beschreibung, dieselbe
+Handschrift, ohne externes Werkzeug. `Portrait.svelte` prüft in dieser
+Reihenfolge: gemalte Datei → gezeichnetes Porträt → Wappen. Das Spiel
+funktioniert also auch ohne ein einziges Raster-Asset vollständig und mit
+Gesichtern statt bloßer Wappen.
 
 **Einbindung:** neuer Screen **Konkurrenz** — Liste aller Gesellschaften samt
 Spieler, dazu ein Detailpanel mit Portrait, Wappen, Beschreibung der

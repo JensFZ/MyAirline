@@ -30,6 +30,7 @@ import {
   MARK_COLORS,
 } from './logo.ts';
 import { slug, portraitPath, profileFor, DESCRIBED_PERSONALITIES } from './portraits.ts';
+import { portraitFor, DRAWN_PORTRAITS } from './portrait-art.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const contentDir = join(here, '..', '..', '..', '..', 'content');
@@ -275,6 +276,33 @@ test('the slug survives what a player can type', () => {
   assert.equal(slug('Luftbrücke'), 'luftbruecke');
   assert.equal(slug('Åsa Air'), 'asa-air');
   assert.equal(slug('Straße Air'), 'strasse-air');
+});
+
+/* The vector-portrait contract: every rival Portrait.svelte can fall back to
+ * a painted file for must also draw as a stand-in when no file exists, since
+ * this project has no image generator to produce the painted ones with. */
+test('every rival has a vector portrait', () => {
+  for (const { name } of competitors) {
+    assert.ok(DRAWN_PORTRAITS.includes(slug(name)), `${name} has no vector portrait`);
+    assert.ok(portraitFor(slug(name), name), `${name}'s vector portrait did not build`);
+  }
+});
+
+test('a vector portrait is a pure function of the slug and the airline name', () => {
+  for (const { name } of competitors) {
+    assert.deepEqual(portraitFor(slug(name), name), portraitFor(slug(name), name));
+  }
+});
+
+test('an unknown slug gets no vector portrait, so the crest fallback takes over', () => {
+  assert.equal(portraitFor('some-new-rival', 'Some New Rival'), null);
+});
+
+test('every vector portrait picks up its airline crest colour', () => {
+  for (const { name } of competitors) {
+    const drawing = portraitFor(slug(name), name);
+    assert.equal(drawing?.field, crestFor(name).primary);
+  }
 });
 
 test('every personality the content uses is described', () => {

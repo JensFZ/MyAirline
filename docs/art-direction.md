@@ -110,7 +110,9 @@ app/src/lib/art/
   crest.ts             deterministischer Generator aus dem Namen
   Logo.svelte          Marke und Wortmarke
   logo.ts              gezeichnetes Alphabet + Markengeometrie
-  Portrait.svelte      Raster-Portrait, Fallback auf das Wappen
+  Portrait.svelte      Raster-Portrait → Vektor-Porträt → Wappen
+  portrait-art.ts      acht gezeichnete Konkurrenz-Gesichter
+  VectorPortrait.svelte Renderer für portrait-art.ts
   KeyArt.svelte        Startbild, Fallback auf eine gezeichnete Vorfeldszene
 app/public/art/        Raster-Assets: portraits/, keyart/, events/
 ```

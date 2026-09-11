@@ -25,7 +25,12 @@ Das Spiel ist ohne jedes Asset aus diesem Dokument vollständig spielbar.
 
 **Ablage:** `app/public/art/portraits/<slug>.webp`
 **Größe:** 512 × 512, ≤ 40 kB
-**Fallback:** das prozedurale Airline-Wappen, groß gerendert
+**Fallback:** acht handgezeichnete Vektor-Porträts (`lib/art/portrait-art.ts`,
+`VectorPortrait.svelte`) — dieselben acht Figuren aus den Prompts unten, im
+selben Ligne-claire-Stil wie Flugzeuge und Wappen gezeichnet statt gemalt,
+weil diesem Projekt kein Bildgenerator zur Verfügung steht. Erst wenn keine
+Datei *und* kein gezeichnetes Porträt zu einem Namen passt (praktisch: nur der
+Spieler selbst), greift zuletzt das bloße Wappen.
 
 ### Prefix (bei allen acht identisch)
 
