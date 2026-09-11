@@ -38,14 +38,15 @@ Spieler treffen · **P3** Absicherung, Politur, Messung
       Linux ist die App-Herkunft `tauri://localhost`, also lehnte Tauri jeden
       Aufruf als fremd ab. Beides gefunden, indem der Sim-Job in einem
       Linux-Container (`rust:latest`) nachgestellt wurde.
-- [ ] **P2 · Lokale Toolchain hinkt CI hinterher.** `rust-toolchain.toml` sagt nur
-      `stable`, lokal ist das 1.92, in CI 1.98. Entweder lokal aktualisieren oder
-      die Version in `rust-toolchain.toml` festnageln, damit beide dasselbe prüfen.
+- [x] **P2 · Lokale Toolchain hinkt CI hinterher.** Lokal auf 1.98.1
+      aktualisiert und in `rust-toolchain.toml` festgenagelt; die CI-Jobs
+      installieren dieselbe Version (`dtolnay/rust-toolchain@1.98.1`).
 - [ ] **P2 · Die IPC-Tests liefen bisher nur unter Windows.** Unter macOS
       ist die App-Herkunft ebenfalls `tauri://localhost` (jetzt abgedeckt), aber
       der Sim-Job läuft nur auf Linux. Einmal auf macOS ausführen.
-- [ ] **P3 · Node-20-Warnungen in CI.** `actions/checkout@v4`, `setup-node@v4`,
-      `pnpm/action-setup@v4` laufen auf einer abgekündigten Node-Version.
+- [x] **P3 · Node-20-Warnungen in CI.** checkout, setup-node, upload-artifact
+      auf v7, pnpm/action-setup auf v6 (alle node24); `jetli/wasm-pack-action`
+      (node16, nicht mehr gepflegt) durch `taiki-e/install-action` ersetzt.
 - [ ] **P2 · Frontend-Tests laufen nicht in CI.** `ci.yml` baut das Frontend,
       ruft aber `pnpm --dir app test` nicht auf.
 
