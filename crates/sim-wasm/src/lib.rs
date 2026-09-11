@@ -61,7 +61,7 @@ impl SimHandle {
         let content = Content::embedded().map_err(|e| JsError::new(&e.to_string()))?;
         let world = save::load(bytes).map_err(|e| JsError::new(&e.to_string()))?;
         Ok(SimHandle {
-            sim: Sim::new(world, content),
+            sim: Sim::resume(world, content),
         })
     }
 

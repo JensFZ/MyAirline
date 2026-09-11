@@ -40,6 +40,17 @@ impl Sim {
         sim
     }
 
+    /// Reconstructs a `Sim` around a world loaded from a save.
+    ///
+    /// Unlike `new`, this does not call `begin_day()`: that world's day was
+    /// already begun before it was saved, and doing it again would redraw the
+    /// competitor-allocation RNG a second time and reset today's route
+    /// counters - silently diverging from an uninterrupted run of the same
+    /// campaign.
+    pub fn resume(world: World, content: Content) -> Self {
+        Self { world, content }
+    }
+
     pub fn world(&self) -> &World {
         &self.world
     }

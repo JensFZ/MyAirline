@@ -148,7 +148,7 @@ pub mod commands {
     ) -> Result<CampaignStart> {
         let content = load_content()?;
         let world = save::load(&bytes).map_err(|e| e.to_string())?;
-        let sim = Sim::new(world, content);
+        let sim = Sim::resume(world, content);
 
         let start = CampaignStart {
             snapshot: sim.snapshot(),
@@ -236,7 +236,7 @@ pub mod commands {
         let bytes = std::fs::read(&path).map_err(|_| format!("no save in slot '{slot}'"))?;
         let content = load_content()?;
         let world = save::load(&bytes).map_err(|e| e.to_string())?;
-        let sim = Sim::new(world, content);
+        let sim = Sim::resume(world, content);
         let start = CampaignStart {
             snapshot: sim.snapshot(),
             catalog: Catalog::of(sim.content()),

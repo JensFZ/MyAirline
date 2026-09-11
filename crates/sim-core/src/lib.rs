@@ -95,6 +95,58 @@ mod determinism {
         assert_eq!(run(), run(), "two identical runs diverged");
     }
 
+    /// Plan §7's acceptance criterion, literally: same seed, same commands,
+    /// byte-identical snapshot hash after 365 simulated days.
+    #[test]
+    fn identical_inputs_produce_identical_hash_after_365_days() {
+        use std::collections::hash_map::DefaultHasher;
+        use std::hash::{Hash, Hasher};
+
+        let run = || {
+            let mut sim = new_campaign(
+                "Determinism Air",
+                "EDDF",
+                Date {
+                    year: 2000,
+                    month: 1,
+                    day: 1,
+                },
+                20_250_906,
+                Content::embedded().unwrap(),
+            )
+            .unwrap();
+
+            for (from, to, price, freq) in [
+                ("EDDF", "EDDH", 89.0, 4u32),
+                ("EDDF", "EGLL", 129.0, 3),
+                ("EDDF", "LEBL", 149.0, 2),
+            ] {
+                sim.apply(Command::OpenRoute {
+                    origin: from.into(),
+                    destination: to.into(),
+                    price,
+                    daily_frequency: freq,
+                });
+            }
+            let snap = sim.snapshot();
+            for (aircraft, route) in snap.aircraft.iter().zip(snap.routes.iter()) {
+                sim.apply(Command::AssignAircraft {
+                    aircraft_id: aircraft.id.clone(),
+                    route_id: route.id.clone(),
+                });
+            }
+            for _ in 0..365 {
+                sim.apply(Command::SkipDay);
+            }
+            let bytes = save::save(sim.world()).unwrap();
+            let mut hasher = DefaultHasher::new();
+            bytes.hash(&mut hasher);
+            hasher.finish()
+        };
+
+        assert_eq!(run(), run(), "365-day snapshot hash diverged between identical runs");
+    }
+
     #[test]
     fn different_seeds_diverge() {
         let run = |seed: u64| {
