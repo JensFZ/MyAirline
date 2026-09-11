@@ -170,8 +170,15 @@ Maschine, kapazitätsbegrenzt). Mehrere Ergebnisse gelten nur dafür:
 
 ## 8. Grafik
 
-- [ ] **P3 · Raster-Assets** (Portraits, Key Art, Ereignisbilder) existieren
-      nicht; nur die Vektor-Fallbacks sind geprüft. Einmal eine Beispieldatei in
-      `app/public/art/` ablegen und prüfen, dass sie ohne Codeänderung erscheint.
+- [x] **P3 · Konkurrenz-Portraits.** Statt gemalter Dateien acht Vektor-Porträts
+      gezeichnet (`portrait-art.ts`), da kein Bildgenerator zur Verfügung steht.
+      Visuell geprüft (Vorschau-Rendering und im echten Konkurrenz-Screen) und
+      vier gefundene Zeichenfehler behoben.
+- [x] **P3 · Key Art.** Die vorhandene Vorfeldszene (`KeyArt.svelte`) ist die
+      endgültige Lösung, keine Notlösung bis zu einer gemalten Version.
+- [ ] **P3 · Ereignisbilder** existieren nicht; Fallback ist ein Icon aus dem
+      Icon-Set, das ist ungeprüft. Sollten sie einmal gemalt werden (Prompts in
+      `docs/art-prompts.md`), einmal eine Beispieldatei in `app/public/art/`
+      ablegen und prüfen, dass sie ohne Codeänderung erscheint.
 - [ ] **P3 · Neue Icons** (Megafon, Fass, Klemmbrett) im Artboard
       `app/artboards/icons.html` bei 15 px ansehen — bisher nur im Seitenmenü.

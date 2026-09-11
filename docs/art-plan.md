@@ -130,10 +130,12 @@ der hero-Stufe das Wappen. So sieht man auf der Karte, wessen Maschine fliegt.
 - **C1 · Spiel-Logo (SVG):** Wortmarke „AIRLINE" mit einer stilisierten
   Schwinge, die den Schriftzug durchschneidet. Skaliert in einer Datei für
   Titelleiste, Startbild und Ladebildschirm.
-- **C2 · Key Art (Raster):** [Prompt](art-prompts.md#2-key-art), zwei
-  Fassungen — hell für den Start, dunkel für das Laden. `KeyArt.svelte` hat
-  einen Token-Verlauf als Fallback, der Startbildschirm sieht also auch ohne
-  Datei anständig aus. Der Bildbereich hinter dem Formular wird abgedunkelt.
+- **C2 · Key Art — entschieden als Vektor.** `KeyArt.svelte` zeichnet die
+  Vorfeldszene aus der Flugzeuggeometrie, hell für den Start und dunkel für
+  das Laden. Das ist die endgültige Fassung, kein Fallback bis zu einer
+  gemalten Version — dieses Projekt hat keinen Bildgenerator zur Hand, und
+  die gezeichnete Szene erreicht dieselbe Handschrift wie der Rest des Spiels.
+  Der Bildbereich hinter dem Formular wird abgedunkelt.
 - **C3 · App-Icon:** das heutige PIL-generierte `src-tauri/icon-source.png`
   bekommt die Handschrift aus C1 und wird über die Tauri-Icon-Pipeline neu
   erzeugt.
@@ -180,7 +182,7 @@ G2 allein heben das Spiel bereits sichtbar, auch wenn danach nichts folgt.
 | **G3** | Flugzeug-Silhouetten (B1) in Markt und Flotte | Fünf Muster, drei Stufen, Größenverhältnis maßstäblich |
 | **G4** | Kartenmarker (D2) | Frame-Zeit nicht schlechter als vorher — gemessen, nicht geschätzt |
 | **G5** | Logo (C1), Startbildschirm, App-Icon (C3) | Startbildschirm ohne Raster-Datei ansehnlich, mit Datei besser |
-| **G6** | Portrait-/KeyArt-Ladepfad (A2, C2) | Datei in `public/art/` ablegen genügt — kein Code-Eingriff |
+| **G6** | Vektor-Porträts (A2) + Ladepfad für eine gemalte Datei; Key Art (C2) endgültig als Vektor | Acht Porträts gezeichnet und geprüft; eine gemalte Portrait-Datei in `public/art/` würde ohne Code-Eingriff erscheinen |
 | **G7** | Markt-/Flotten-Extras (B2) | — |
 
 Nach jedem Schritt: `svelte-check`, Web-Build, Tauri-Build, Bundle-Größe

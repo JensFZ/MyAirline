@@ -74,10 +74,14 @@ Wappen.
 
 ## 2. Key Art
 
-**Ablage:** `app/public/art/keyart/title.webp` und `title-night.webp`
+**Entscheidung: entfällt.** Die gezeichnete Vorfeldszene aus derselben
+Flugzeuggeometrie (`KeyArt.svelte`) ist die endgültige Lösung, kein Platzhalter
+bis zu einer gemalten Version. Die Prompts bleiben hier stehen, falls das
+irgendwann anders entschieden wird.
+
+**Ablage, falls doch gemalt wird:** `app/public/art/keyart/title.webp` und
+`title-night.webp`
 **Größe:** 1920 × 1080, ≤ 250 kB
-**Fallback:** eine gezeichnete Vorfeldszene aus derselben Flugzeuggeometrie
-(`KeyArt.svelte`) — kein Platzhalter, sondern ein vollwertiges Titelbild
 
 ### Startbildschirm (Tagfassung)
 
