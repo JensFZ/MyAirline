@@ -184,15 +184,23 @@ mod tests {
         fn hash_of(sim: &Sim) -> u64 {
             let snap = sim.snapshot();
             let mut hasher = DefaultHasher::new();
-            postcard::to_allocvec(&sim.finance()).unwrap().hash(&mut hasher);
+            postcard::to_allocvec(&sim.finance())
+                .unwrap()
+                .hash(&mut hasher);
             snap.day.hash(&mut hasher);
             snap.minute_of_day.hash(&mut hasher);
             snap.cash.to_bits().hash(&mut hasher);
             snap.reputation.to_bits().hash(&mut hasher);
             snap.brand.to_bits().hash(&mut hasher);
-            postcard::to_allocvec(&snap.competitors).unwrap().hash(&mut hasher);
-            postcard::to_allocvec(&snap.staff).unwrap().hash(&mut hasher);
-            postcard::to_allocvec(&snap.airports).unwrap().hash(&mut hasher);
+            postcard::to_allocvec(&snap.competitors)
+                .unwrap()
+                .hash(&mut hasher);
+            postcard::to_allocvec(&snap.staff)
+                .unwrap()
+                .hash(&mut hasher);
+            postcard::to_allocvec(&snap.airports)
+                .unwrap()
+                .hash(&mut hasher);
 
             // Aircraft and routes, keyed by something stable across a
             // save/load (registration, city pair) instead of the SlotMap id.
@@ -211,7 +219,9 @@ mod tests {
                 })
                 .collect();
             aircraft.sort_by_key(|a| a.0.clone());
-            postcard::to_allocvec(&aircraft.len()).unwrap().hash(&mut hasher);
+            postcard::to_allocvec(&aircraft.len())
+                .unwrap()
+                .hash(&mut hasher);
             for a in &aircraft {
                 format!("{a:?}").hash(&mut hasher);
             }

@@ -144,7 +144,11 @@ mod determinism {
             hasher.finish()
         };
 
-        assert_eq!(run(), run(), "365-day snapshot hash diverged between identical runs");
+        assert_eq!(
+            run(),
+            run(),
+            "365-day snapshot hash diverged between identical runs"
+        );
     }
 
     #[test]
