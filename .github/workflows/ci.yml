@@ -143,6 +143,13 @@ jobs:
           pnpm install --frozen-lockfile
           pnpm --dir app install --frozen-lockfile
 
+      # The IPC contract depends on the platform's webview: the app's own
+      # origin is `http://tauri.localhost` on Windows and `tauri://localhost`
+      # on macOS and Linux, and a wrong one makes every call look remote. The
+      # simulation job only runs on Linux, so run them here on all three.
+      - name: IPC tests
+        run: cargo test -p sim-ffi
+
       # The frontend bundles the web worker even when it ships inside the
       # shell, and the worker imports the WebAssembly build of the core. That
       # package is generated, not committed, so without this step the type

@@ -41,9 +41,8 @@ Spieler treffen · **P3** Absicherung, Politur, Messung
 - [x] **P2 · Lokale Toolchain hinkt CI hinterher.** Lokal auf 1.98.1
       aktualisiert und in `rust-toolchain.toml` festgenagelt; die CI-Jobs
       installieren dieselbe Version (`dtolnay/rust-toolchain@1.98.1`).
-- [ ] **P2 · Die IPC-Tests liefen bisher nur unter Windows.** Unter macOS
-      ist die App-Herkunft ebenfalls `tauri://localhost` (jetzt abgedeckt), aber
-      der Sim-Job läuft nur auf Linux. Einmal auf macOS ausführen.
+- [x] **P2 · Die IPC-Tests liefen bisher nur unter Windows.** Der Desktop-Job
+      führt `cargo test -p sim-ffi` jetzt auf Linux, macOS und Windows aus.
 - [x] **P3 · Node-20-Warnungen in CI.** checkout, setup-node, upload-artifact
       auf v7, pnpm/action-setup auf v6 (alle node24); `jetli/wasm-pack-action`
       (node16, nicht mehr gepflegt) durch `taiki-e/install-action` ersetzt.
