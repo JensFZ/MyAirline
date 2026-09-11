@@ -47,8 +47,8 @@ Spieler treffen · **P3** Absicherung, Politur, Messung
 - [x] **P3 · Node-20-Warnungen in CI.** checkout, setup-node, upload-artifact
       auf v7, pnpm/action-setup auf v6 (alle node24); `jetli/wasm-pack-action`
       (node16, nicht mehr gepflegt) durch `taiki-e/install-action` ersetzt.
-- [ ] **P2 · Frontend-Tests laufen nicht in CI.** `ci.yml` baut das Frontend,
-      ruft aber `pnpm --dir app test` nicht auf.
+- [x] **P2 · Frontend-Tests laufen nicht in CI.** Der Frontend-Job ruft jetzt
+      `pnpm --dir app test` auf (33 Tests: Art-Registry und Kartenprojektion).
 
 ## 2. Plattformen — nie auf echtem Gerät gelaufen
 

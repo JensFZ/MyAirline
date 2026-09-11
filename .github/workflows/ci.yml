@@ -93,6 +93,10 @@ jobs:
 
       - name: Install
         run: pnpm --dir app install --frozen-lockfile
+      # Pure TypeScript - the art registry and the map projection - so they
+      # need neither the WebAssembly build nor a browser, and run first.
+      - name: Test
+        run: pnpm --dir app test
       - name: Build simulation for the web
         run: pnpm --dir app sim:wasm
       - name: Type check and build
