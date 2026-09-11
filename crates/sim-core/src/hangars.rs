@@ -130,6 +130,13 @@ pub fn due(world: &World, content: &Content) -> Vec<AircraftId> {
         if !matches!(aircraft.status, AircraftStatus::Idle) || aircraft.condition >= threshold {
             continue;
         }
+        // Work booked comes first. An aircraft on a charter is idle between
+        // the acceptance and the departure, and taking it into the shop then
+        // would miss the job and owe the penalty. The player can still send it
+        // by hand; a base does not overrule a booking on its own.
+        if aircraft.charter.is_some() {
+            continue;
+        }
         let Some(slot) = free.get_mut(&aircraft.location) else {
             continue;
         };
@@ -299,6 +306,51 @@ mod tests {
 
         let taken = due(sim.world(), sim.content());
         assert_eq!(taken, vec![ids[0]], "only the worn one, and only one bay");
+    }
+
+    /// A base must not take in an aircraft that has work booked. Worn but
+    /// still flyable - 40 %, under the 45 % at which a base acts and over the
+    /// 25 % at which the aircraft is grounded - is exactly the aircraft a
+    /// player accepts a charter for, and wheeling it into the shop overnight
+    /// would miss the job and owe the penalty for it.
+    #[test]
+    fn a_base_leaves_an_aircraft_with_a_charter_alone() {
+        use crate::world::{Charter, CharterState};
+        let mut sim = campaign();
+        sim.apply(Command::BuildHangar {
+            airport: "EDDF".into(),
+            bays: 1,
+        });
+        let id = first_aircraft(&sim);
+        park(&mut sim, id, "EDDF");
+        wear(&mut sim, id, 40.0);
+        assert_eq!(
+            due(sim.world(), sim.content()),
+            vec![id],
+            "the fixture has to be an aircraft a base would otherwise take in"
+        );
+
+        let day = sim.world().time.day();
+        let charter = sim.world_mut().charters.insert(Charter {
+            origin: AirportId::new("EDDF"),
+            destination: AirportId::new("EDDH"),
+            distance_km: 412.0,
+            passengers: 50,
+            fee: Money::from_units(10_000),
+            penalty: Money::from_units(5_000),
+            posted_day: day,
+            deadline_day: day + 5,
+            state: CharterState::Accepted {
+                aircraft: id,
+                delivered: false,
+            },
+        });
+        sim.world_mut().aircraft[id].charter = Some(charter);
+
+        assert!(
+            due(sim.world(), sim.content()).is_empty(),
+            "an aircraft booked on a charter goes on the job, not into the shop"
+        );
     }
 
     #[test]
