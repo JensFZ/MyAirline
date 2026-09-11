@@ -81,13 +81,7 @@ pub fn recrew(world: &mut World, content: &Content) {
     let mut order: Vec<(bool, String, AircraftId)> = world
         .aircraft
         .iter()
-        .map(|(id, aircraft)| {
-            (
-                aircraft.route.is_none(),
-                aircraft.registration.clone(),
-                id,
-            )
-        })
+        .map(|(id, aircraft)| (aircraft.route.is_none(), aircraft.registration.clone(), id))
         .collect();
     order.sort();
 
