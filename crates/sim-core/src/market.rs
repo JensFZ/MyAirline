@@ -320,7 +320,7 @@ pub fn settle_competitors(world: &mut World, content: &Content) {
         for route in airline.routes.iter_mut() {
             let pax = route.pax_today.min(route.daily_seats());
             let flights = route.daily_frequency * 2;
-            let leg_pax = if flights == 0 { 0 } else { pax / flights };
+            let leg_pax = pax.checked_div(flights).unwrap_or(0);
 
             let Some(aircraft_type) = content.aircraft_type(&route.type_id) else {
                 continue;

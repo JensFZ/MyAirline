@@ -95,7 +95,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
+      - uses: jetli/wasm-pack-action@v0.4.0
       - uses: pnpm/action-setup@v4
         with:
           version: 10
@@ -115,6 +118,13 @@ jobs:
         run: |
           pnpm install --frozen-lockfile
           pnpm --dir app install --frozen-lockfile
+
+      # The frontend bundles the web worker even when it ships inside the
+      # shell, and the worker imports the WebAssembly build of the core. That
+      # package is generated, not committed, so without this step the type
+      # check fails on a missing module - which it did on the first run.
+      - name: Build simulation for the web
+        run: pnpm --dir app sim:wasm
 
       # The shell embeds the built frontend, so the frontend must build first.
       - name: Build frontend

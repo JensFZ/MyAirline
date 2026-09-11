@@ -22,8 +22,19 @@ Spieler treffen · **P3** Absicherung, Politur, Messung
 - [x] **P1 · `cargo fmt --all --check` schlug fehl.** `crates/sim-core/src/staff.rs:81`
       war nicht formatiert. Behoben in `392c17d`; `cargo fmt --all --check` ist
       lokal sauber.
-- [ ] **P1 · CI-Lauf auf GitHub tatsächlich ansehen.** Keiner der letzten zehn
-      Commits wurde gegen die echte Pipeline geprüft, nur lokal.
+- [x] **P1 · CI-Lauf auf GitHub angesehen.** Der erste Lauf überhaupt fand
+      zwei Fehler, die lokal nicht sichtbar waren:
+      - *Lint*: CI nimmt das aktuelle stable Rust (1.98.1), lokal lief 1.92.
+        Der neue Lint `manual_checked_ops` schlug in `market.rs` an.
+      - *Desktop-Shell* (alle drei Systeme): Das Frontend bündelt den Web-Worker,
+        der das nicht eingecheckte WASM-Paket importiert; der Job erzeugte es nie.
+      Beides behoben. Lokal jetzt mit `cargo +1.98.1` gegenprüfen, solange die
+      Standard-Toolchain älter ist als die von CI.
+- [ ] **P2 · Lokale Toolchain hinkt CI hinterher.** `rust-toolchain.toml` sagt nur
+      `stable`, lokal ist das 1.92, in CI 1.98. Entweder lokal aktualisieren oder
+      die Version in `rust-toolchain.toml` festnageln, damit beide dasselbe prüfen.
+- [ ] **P3 · Node-20-Warnungen in CI.** `actions/checkout@v4`, `setup-node@v4`,
+      `pnpm/action-setup@v4` laufen auf einer abgekündigten Node-Version.
 - [ ] **P2 · Frontend-Tests laufen nicht in CI.** `ci.yml` baut das Frontend,
       ruft aber `pnpm --dir app test` nicht auf.
 
