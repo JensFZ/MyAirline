@@ -30,9 +30,20 @@ Spieler treffen · **P3** Absicherung, Politur, Messung
         der das nicht eingecheckte WASM-Paket importiert; der Job erzeugte es nie.
       Beides behoben. Lokal jetzt mit `cargo +1.98.1` gegenprüfen, solange die
       Standard-Toolchain älter ist als die von CI.
+      Der zweite Lauf zeigte, dass der Lint-Schritt aus einem ganz anderen Grund
+      rot war, seit es CI gibt: `sim-ffi` hängt an Tauri, Tauri zieht unter Linux
+      GTK nach, und dem Sim-Job fehlten die Systempakete — clippy starb in
+      `atk-sys`, bevor es eine Zeile prüfte. Dahinter wartete der nächste Fehler:
+      Die IPC-Tests schickten die Windows-Herkunft `http://tauri.localhost`, unter
+      Linux ist die App-Herkunft `tauri://localhost`, also lehnte Tauri jeden
+      Aufruf als fremd ab. Beides gefunden, indem der Sim-Job in einem
+      Linux-Container (`rust:latest`) nachgestellt wurde.
 - [ ] **P2 · Lokale Toolchain hinkt CI hinterher.** `rust-toolchain.toml` sagt nur
       `stable`, lokal ist das 1.92, in CI 1.98. Entweder lokal aktualisieren oder
       die Version in `rust-toolchain.toml` festnageln, damit beide dasselbe prüfen.
+- [ ] **P2 · Die IPC-Tests liefen bisher nur unter Windows.** Unter macOS
+      ist die App-Herkunft ebenfalls `tauri://localhost` (jetzt abgedeckt), aber
+      der Sim-Job läuft nur auf Linux. Einmal auf macOS ausführen.
 - [ ] **P3 · Node-20-Warnungen in CI.** `actions/checkout@v4`, `setup-node@v4`,
       `pnpm/action-setup@v4` laufen auf einer abgekündigten Node-Version.
 - [ ] **P2 · Frontend-Tests laufen nicht in CI.** `ci.yml` baut das Frontend,

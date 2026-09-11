@@ -19,6 +19,16 @@ jobs:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
 
+      # `sim-ffi` wires the core to Tauri's IPC, and Tauri pulls in GTK and
+      # WebKitGTK on Linux. Their build scripts need the system libraries even
+      # though the shell itself is excluded below - without them clippy dies
+      # in `atk-sys` before it lints a single line, which is how this job
+      # failed from its very first run.
+      - name: Linux webview dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libxdo-dev
+
       - name: Format
         run: cargo fmt --all --check
       # The shell is excluded here, not skipped: a release build of it embeds

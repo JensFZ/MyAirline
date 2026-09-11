@@ -23,6 +23,21 @@ fn app_window() -> WebviewWindow<MockRuntime> {
         .expect("window builds")
 }
 
+/// The origin the app's own webview loads from, which is what makes a call a
+/// local one rather than a remote page asking for permissions it does not
+/// have. It differs by platform: WebView2 on Windows (and Android) serves the
+/// app over `http://tauri.localhost`, WebKit on Linux and macOS over the custom
+/// `tauri://` scheme. Hard-coding the Windows form made every call look remote
+/// on Linux, and Tauri refused them with "not allowed" - the tests only ever
+/// passed on the machine they were written on.
+fn local_origin() -> tauri::Url {
+    if cfg!(any(windows, target_os = "android")) {
+        "http://tauri.localhost".parse().unwrap()
+    } else {
+        "tauri://localhost".parse().unwrap()
+    }
+}
+
 /// Invokes a command the way the webview does and returns the JSON payload.
 fn invoke(window: &WebviewWindow<MockRuntime>, command: &str, body: Value) -> Result<Value, Value> {
     get_ipc_response(
@@ -31,7 +46,7 @@ fn invoke(window: &WebviewWindow<MockRuntime>, command: &str, body: Value) -> Re
             cmd: command.into(),
             callback: tauri::ipc::CallbackFn(0),
             error: tauri::ipc::CallbackFn(1),
-            url: "http://tauri.localhost".parse().unwrap(),
+            url: local_origin(),
             body: body.into(),
             headers: Default::default(),
             invoke_key: INVOKE_KEY.to_string(),
