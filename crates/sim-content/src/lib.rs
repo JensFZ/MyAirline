@@ -207,6 +207,33 @@ pub struct MarketingParams {
     pub max_utility: f64,
 }
 
+/// Things the world does to an airline. See `sim_core::incidents`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct IncidentParams {
+    /// Chance per day of each kind. Small numbers: an incident that happens
+    /// every week is weather, not an event.
+    pub airport_chance: f64,
+    pub fuel_chance: f64,
+    pub demand_chance: f64,
+    /// The share of an airport's movements a disruption takes away.
+    pub airport_severity_min: f32,
+    pub airport_severity_max: f32,
+    pub airport_days_min: u32,
+    pub airport_days_max: u32,
+    /// How far a shock moves the fuel price, and how often it moves it up
+    /// rather than down. Above half: bad news travels more.
+    pub fuel_size_min: f32,
+    pub fuel_size_max: f32,
+    pub fuel_up_share: f64,
+    /// How long a shock stays in the feed. The price move itself is instant.
+    pub fuel_notice_days: u32,
+    /// How much extra traffic a surge puts on a pair, as a share.
+    pub demand_severity_min: f32,
+    pub demand_severity_max: f32,
+    pub demand_days_min: u32,
+    pub demand_days_max: u32,
+}
+
 /// The charter market. See `sim_core::charter`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CharterParams {
@@ -314,6 +341,9 @@ pub struct EconomyParams {
 
     /// The charter market.
     pub charter: CharterParams,
+
+    /// Things the world does to an airline.
+    pub incidents: IncidentParams,
 
     /// Annual interest an airline with no debt pays.
     pub loan_base_rate: f64,

@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 
 /// Bumped whenever `World`'s serialised shape changes.
 ///
+/// 13 - the world has weather, strikes and shocks of its own.
 /// 12 - there is a charter board, and aircraft can be working a job.
 /// 11 - fuel has a price that moves, and airlines buy it forward.
 /// 10 - airlines advertise, and carry a brand.
@@ -22,7 +23,7 @@ use serde::{Deserialize, Serialize};
 /// 3 - the day ledger tracks fleet purchases and sales.
 /// 2 - flights carry their endpoints and duration, for the live map.
 /// 1 - initial shape.
-pub const SAVE_VERSION: u16 = 12;
+pub const SAVE_VERSION: u16 = 13;
 
 /// The oldest version this build can still read. Everything from here up must
 /// either deserialise directly or have a migration step in `load`.
@@ -30,7 +31,7 @@ pub const SAVE_VERSION: u16 = 12;
 /// postcard is positional, so a world with new fields cannot be read from an
 /// older file at all - an old save is refused with a clear message rather than
 /// parsed into nonsense.
-const MIN_SUPPORTED_VERSION: u16 = 12;
+const MIN_SUPPORTED_VERSION: u16 = 13;
 
 const MAGIC: &[u8; 4] = b"AIRL";
 

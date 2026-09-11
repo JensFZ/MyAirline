@@ -42,6 +42,21 @@ pub enum Event {
         load_factor: f32,
         flights: u32,
     },
+    /// The world did something. Carries the shape of it rather than a
+    /// sentence: the front end writes the sentence, in its own language.
+    #[serde(rename_all = "camelCase")]
+    IncidentBegan {
+        /// One of `AirportDisrupted`, `FuelShock`, `DemandSurge`. Not called
+        /// `kind`: that name is the tag serde uses to say which event this is.
+        incident: String,
+        /// The airport or the pair it applies to, already formatted.
+        where_: String,
+        /// Share of movements lost, demand added, or the signed fuel move.
+        severity: f32,
+        days: u32,
+    },
+    #[serde(rename_all = "camelCase")]
+    IncidentEnded { incident: String, where_: String },
     /// Cash has gone negative — the player is one step from bankruptcy.
     #[serde(rename_all = "camelCase")]
     CashCritical { cash: f64 },

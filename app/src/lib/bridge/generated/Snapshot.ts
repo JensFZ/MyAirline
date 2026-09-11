@@ -5,6 +5,7 @@ import type { CharterView } from "./CharterView";
 import type { CompetitorView } from "./CompetitorView";
 import type { FuelContractView } from "./FuelContractView";
 import type { FuelQuoteView } from "./FuelQuoteView";
+import type { IncidentView } from "./IncidentView";
 import type { LedgerView } from "./LedgerView";
 import type { RouteView } from "./RouteView";
 import type { StaffRoleView } from "./StaffRoleView";
@@ -39,7 +40,11 @@ fuelBurnRecent: number, fuelBurnPlanned: number, fuelContracts: Array<FuelContra
 /**
  * The charter board.
  */
-charters: Array<CharterView>, today: LedgerView, aircraft: Array<AircraftView>, routes: Array<RouteView>, 
+charters: Array<CharterView>, 
+/**
+ * What the world is doing today.
+ */
+incidents: Array<IncidentView>, today: LedgerView, aircraft: Array<AircraftView>, routes: Array<RouteView>, 
 /**
  * The rivals, with yesterday's share of the market. Small enough to ride
  * along with every snapshot - eight airlines, not eight hundred - and the

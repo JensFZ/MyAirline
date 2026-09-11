@@ -170,7 +170,14 @@ pub mod fuel {
     pub fn step(spot: f64, shock: f64, params: &FuelParams) -> f64 {
         let pulled = spot + (params.mean_price - spot) * params.reversion;
         let moved = pulled * (1.0 + params.volatility * shock.clamp(-1.0, 1.0));
-        moved.clamp(
+        clamp(moved, params)
+    }
+
+    /// Holds a price inside the band the market is allowed to trade in.
+    /// Shared with whatever moves the price from outside - a shock has no more
+    /// right to leave the band than a day's drift does.
+    pub fn clamp(price: f64, params: &FuelParams) -> f64 {
+        price.clamp(
             params.mean_price * params.floor,
             params.mean_price * params.ceiling,
         )

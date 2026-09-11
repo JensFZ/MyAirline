@@ -207,7 +207,7 @@ pub fn allocate_day(world: &mut World, content: &Content) {
             &content.economy,
             date.weekday(),
             date.month,
-        );
+        ) * crate::incidents::demand_factor(world, key.0, key.1);
         let offers: Vec<Offer> = entries.iter().map(|(_, offer)| *offer).collect();
         let allocation = sim_econ::allocate_passengers(demand, &offers, distance, &content.economy);
 

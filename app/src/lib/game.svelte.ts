@@ -41,6 +41,37 @@ export interface FeedEntry {
   tone: 'info' | 'good' | 'warn' | 'bad';
 }
 
+/* The core keeps prose out of the simulation and reports incidents as data.
+   This is where they become German - one place, so a new kind of incident is
+   one sentence to write and not a search through the screens. */
+export function incidentText(kind: string, place: string, severity: number, days: number): string {
+  switch (kind) {
+    case 'AirportDisrupted':
+      return severity >= 0.95
+        ? `${place} ist gesperrt — ${days} Tage`
+        : `${place} eingeschränkt: ${(severity * 100).toFixed(0)} % der Bewegungen fallen aus, ${days} Tage`;
+    case 'FuelShock':
+      return severity >= 0
+        ? `Kerosinpreis springt um ${(severity * 100).toFixed(0)} %`
+        : `Kerosinpreis fällt um ${(-severity * 100).toFixed(0)} %`;
+    case 'DemandSurge':
+      return `Andrang auf ${place}: ${(severity * 100).toFixed(0)} % mehr Nachfrage, ${days} Tage`;
+    default:
+      return `${kind} ${place}`;
+  }
+}
+
+function incidentOverText(kind: string, place: string): string {
+  switch (kind) {
+    case 'AirportDisrupted':
+      return `${place} wieder frei`;
+    case 'DemandSurge':
+      return `Andrang auf ${place} ist vorbei`;
+    default:
+      return `${kind} ${place} vorbei`;
+  }
+}
+
 export class Game {
   #client = new SimClient();
   #timer: number | null = null;
@@ -243,6 +274,12 @@ export class Game {
           if (this.autosaveEnabled) {
             void this.saveTo(`auto-${event.day % AUTOSAVE_SLOTS}`);
           }
+          break;
+        case 'incidentBegan':
+          this.push(incidentText(event.incident, event.where, event.severity, event.days), 'warn');
+          break;
+        case 'incidentEnded':
+          this.push(incidentOverText(event.incident, event.where), 'good');
           break;
         case 'cashCritical':
           this.push(`Liquidität negativ: ${money(event.cash)}`, 'bad');

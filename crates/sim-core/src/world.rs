@@ -185,6 +185,29 @@ pub struct Aircraft {
     pub crewed: bool,
 }
 
+/// Something the world is doing to the airlines, and for how long.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Incident {
+    pub kind: IncidentKind,
+    /// The airport affected, for a disruption.
+    pub airport: Option<AirportId>,
+    /// The city pair affected, for a surge. Always in sorted order, because a
+    /// pair is a pair in both directions.
+    pub pair: Option<(AirportId, AirportId)>,
+    /// What it does, in the units of its kind: a share of movements lost, a
+    /// share of demand added, or a signed share the fuel price moved by.
+    pub severity: f32,
+    pub started_day: u32,
+    pub until_day: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum IncidentKind {
+    AirportDisrupted,
+    FuelShock,
+    DemandSurge,
+}
+
 /// One job on the charter board.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Charter {
@@ -407,6 +430,8 @@ pub struct World {
     pub routes: SlotMap<RouteId, Route>,
     /// The charter board: work on offer and work in hand.
     pub charters: SlotMap<CharterId, Charter>,
+    /// What the world is currently doing to everybody.
+    pub incidents: Vec<Incident>,
     pub rngs: Rngs,
     pub competitors: Vec<Competitor>,
     /// Accumulates during the current day, reset at midnight.
@@ -444,6 +469,7 @@ impl World {
             aircraft: SlotMap::with_key(),
             routes: SlotMap::with_key(),
             charters: SlotMap::with_key(),
+            incidents: Vec::new(),
             rngs: Rngs::new(seed),
             competitors: Vec::new(),
             // Filled in by `new_campaign`, which has the content the starting

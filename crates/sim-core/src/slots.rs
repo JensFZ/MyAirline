@@ -216,13 +216,25 @@ pub fn reserved_by_others(
     blocked
 }
 
-/// Capacity at one airport. Zero for an airport that is not in the catalogue,
-/// which keeps an unknown code from silently having unlimited room.
+/// Capacity at one airport on a normal day. Zero for an airport that is not in
+/// the catalogue, which keeps an unknown code from silently having unlimited
+/// room.
 pub fn capacity(content: &Content, airport: AirportId) -> u32 {
     content
         .airport(airport.as_str())
         .map(|a| a.daily_slots)
         .unwrap_or(0)
+}
+
+/// Capacity at one airport *today*, after whatever the world is doing to it.
+///
+/// Everything that asks how much room there is goes through here rather than
+/// through `capacity`, so a closure is felt by the player, the rivals and the
+/// gate market alike - there is one apron, and it is the same size for
+/// everybody.
+pub fn capacity_today(world: &World, content: &Content, airport: AirportId) -> u32 {
+    let full = capacity(content, airport);
+    (full as f32 * crate::incidents::capacity_factor(world, airport)).floor() as u32
 }
 
 /// Movements still free at one airport, as seen by one airline.
@@ -233,7 +245,7 @@ pub fn capacity(content: &Content, airport: AirportId) -> u32 {
 /// taken first, which is exactly what a slot holding does.
 pub fn free_for(world: &World, content: &Content, holder: Holder, airport: AirportId) -> u32 {
     let used = usage(world).get(&airport).copied().unwrap_or(0);
-    capacity(content, airport)
+    capacity_today(world, content, airport)
         .saturating_sub(used)
         .saturating_sub(reserved_by_others(world, content, holder, airport))
 }
@@ -271,7 +283,7 @@ pub fn leasable_gates(world: &World, content: &Content, holder: Holder, airport:
     for index in 0..world.competitors.len() {
         claim(Holder::Rival(index));
     }
-    let ceiling = capacity(content, airport).saturating_sub(taken) / per_gate;
+    let ceiling = capacity_today(world, content, airport).saturating_sub(taken) / per_gate;
     ceiling.saturating_sub(gates_of(world, holder, airport))
 }
 

@@ -16,6 +16,7 @@ pub mod finance;
 pub mod fuel;
 pub mod hangars;
 pub mod ids;
+pub mod incidents;
 pub mod market;
 pub mod marketing;
 pub mod money;

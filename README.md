@@ -487,7 +487,8 @@ respectively, so neither has been run on a device yet.
 M2 is complete: hub, network, fleet, aircraft market, finance, the live map,
 and saves that survive closing the game.
 
-Not yet built: events. Rivals lease gates on the same terms the player does; they still do
+**M5 is complete**: payroll, slots, gates, hangars, marketing, the fuel market,
+the charter board and incidents. Rivals lease gates on the same terms the player does; they still do
 not build hangars, and the reason is measured rather than assumed — see
 *Hangars for rivals: what stopped it* below.
 
@@ -642,6 +643,46 @@ invents no capacity, that using reserved room does not take a second bite, that
 a full airport offers none, and that giving one back stops the lease without
 refunding the setup. The reference player never congests its own hub, so there
 is nothing to measure there and the README does not pretend otherwise.
+
+### Incidents
+
+Every other system is something the player decides; this one is what the world
+decides. The rule for adding it was that each kind of incident has to give a
+lever that already exists a reason to have been pulled — noise that nothing can
+answer is not an event, it is a tax.
+
+- **Airport disruption** — weather, ash, a strike on the ramp. A share of the
+  movements at one airport is lost to everybody for one to five days. It goes
+  through `slots::capacity_today`, so a closure is felt by the player, the
+  rivals and the gate market alike, and dispatch draws which departures do not
+  happen from the weather stream. It is the case for not running everything
+  through one hub, and the day a gate lease and a charter deadline stop being
+  abstract.
+- **Fuel shock** — the spot price jumps 10–35 % in a day, up more often than
+  down, and the market's own mean reversion pulls it back over the weeks after.
+- **Demand surge** — a fair, a final, a festival: up to double the traffic on a
+  city pair for a few days. Traffic only an airline with a spare aircraft can
+  carry.
+
+Nothing in the core writes prose: an incident is data, and the front end says
+it in German, in one function.
+
+**What shocks did to hedging** — the reason the fuel shock exists. Measured
+without them, fixing a price was insurance that priced like insurance and
+bought nothing a player could see. The same `--fuel` run, with shocks:
+
+| Policy | Worst year, no shocks | Worst year, with shocks |
+|---|---:|---:|
+| never | 8 064 875 | 7 923 542 |
+| always 60 % | 8 052 940 | **8 050 129** |
+| cheap 100 % | 8 071 954 | 7 974 364 |
+
+Shocks cost the unhedged airline 141 k in its worst year; the always-hedged one
+loses almost nothing. Always hedging now costs 28 k a year on average and buys
+127 k of protection in the bad year — a real trade for a player who cannot
+afford the bad year. Buying when fuel is cheap still has the best average
+(+86 k a year over never), so there are now two defensible policies, a
+risk-averse one and a shrewd one, instead of one right answer.
 
 ### The charter board
 

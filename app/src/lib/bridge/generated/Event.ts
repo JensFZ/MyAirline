@@ -5,4 +5,17 @@ export type Event = { "kind": "flightDeparted", aircraftId: string, registration
 /**
  * Day index since campaign start.
  */
-day: number, revenue: number, expenses: number, profit: number, passengers: number, loadFactor: number, flights: number, } | { "kind": "cashCritical", cash: number, } | { "kind": "commandRejected", reason: Rejection, };
+day: number, revenue: number, expenses: number, profit: number, passengers: number, loadFactor: number, flights: number, } | { "kind": "incidentBegan", 
+/**
+ * One of `AirportDisrupted`, `FuelShock`, `DemandSurge`. Not called
+ * `kind`: that name is the tag serde uses to say which event this is.
+ */
+incident: string, 
+/**
+ * The airport or the pair it applies to, already formatted.
+ */
+where: string, 
+/**
+ * Share of movements lost, demand added, or the signed fuel move.
+ */
+severity: number, days: number, } | { "kind": "incidentEnded", incident: string, where: string, } | { "kind": "cashCritical", cash: number, } | { "kind": "commandRejected", reason: Rejection, };

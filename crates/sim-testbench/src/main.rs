@@ -858,6 +858,14 @@ fn main() {
         );
     }
 
+    // What the world did. An incident that never fires is a feature nobody
+    // will ever see, and one that fires every week is weather.
+    println!();
+    println!(
+        "incidents still running at the end: {}",
+        sim.world().incidents.len()
+    );
+
     // Rivals: the market is only being tested if they actually built networks.
     println!();
     // Debt, payroll and borrowing headroom are here because a rival that

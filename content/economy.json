@@ -104,5 +104,22 @@
     "min_days": 3,
     "max_days": 12,
     "rival_interest": 0.2
+  },
+  "incidents": {
+    "airport_chance": 0.02,
+    "fuel_chance": 0.008,
+    "demand_chance": 0.03,
+    "airport_severity_min": 0.25,
+    "airport_severity_max": 1.0,
+    "airport_days_min": 1,
+    "airport_days_max": 5,
+    "fuel_size_min": 0.1,
+    "fuel_size_max": 0.35,
+    "fuel_up_share": 0.6,
+    "fuel_notice_days": 5,
+    "demand_severity_min": 0.25,
+    "demand_severity_max": 1.2,
+    "demand_days_min": 2,
+    "demand_days_max": 9
   }
 }

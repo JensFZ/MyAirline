@@ -887,6 +887,9 @@ impl Sim {
             return;
         };
         let here = self.world.aircraft[id].location;
+        if self.disrupted_away(charter.origin, charter.destination) {
+            return;
+        }
         let to = if !delivered && here == charter.origin {
             charter.destination
         } else if delivered && here == charter.destination {
@@ -1035,6 +1038,21 @@ impl Sim {
         });
     }
 
+    /// Whether this departure is one of the ones a disruption takes out.
+    ///
+    /// Drawn from the weather stream, which is what it was always for, so
+    /// adding incidents did not move any other sequence in the game.
+    fn disrupted_away(&mut self, origin: AirportId, destination: AirportId) -> bool {
+        if !crate::incidents::disrupted(&self.world, origin)
+            && !crate::incidents::disrupted(&self.world, destination)
+        {
+            return false;
+        }
+        let survives = crate::incidents::capacity_factor(&self.world, origin)
+            * crate::incidents::capacity_factor(&self.world, destination);
+        self.world.rngs.gen_range_f32(Stream::Weather, 0.0, 1.0) >= survives
+    }
+
     fn dispatch_departures(&mut self, events: &mut Vec<Event>) {
         let minute = self.world.time.minute_of_day();
         if !(FIRST_DEPARTURE_MINUTE..=LAST_DEPARTURE_MINUTE).contains(&minute) {
@@ -1070,6 +1088,13 @@ impl Sim {
 
             let (origin, destination, distance) =
                 (route.origin, route.destination, route.distance_km);
+            // Weather, ash, a strike on the ramp: a share of the movements at
+            // a disrupted airport simply do not happen, and which ones is a
+            // draw rather than a rule. Both ends count - a flight needs an
+            // airport at each of them.
+            if self.disrupted_away(origin, destination) {
+                continue;
+            }
             let aircraft = &self.world.aircraft[id];
             // An aircraft parked somewhere off its route has to be moved by
             // hand; silently teleporting it would hide a real planning mistake.
@@ -1227,6 +1252,24 @@ impl Sim {
             if quoted.cost <= self.world.airline.cash {
                 self.send_to_shop(id, quoted);
             }
+        }
+
+        // What the world does, before the board is drawn: a closure today is
+        // part of tomorrow's decision, not a surprise after it.
+        let (began, ended) = crate::incidents::end_day(&mut self.world, &self.content);
+        for incident in began {
+            events.push(Event::IncidentBegan {
+                incident: format!("{:?}", incident.kind),
+                where_: crate::incidents::describe_where(&incident),
+                severity: incident.severity,
+                days: incident.until_day.saturating_sub(incident.started_day),
+            });
+        }
+        for incident in ended {
+            events.push(Event::IncidentEnded {
+                incident: format!("{:?}", incident.kind),
+                where_: crate::incidents::describe_where(&incident),
+            });
         }
 
         // The charter board: new work, and the penalty for anything accepted

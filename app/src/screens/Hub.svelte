@@ -5,7 +5,7 @@
    * never introduces a number no other screen can explain.
    */
   import type { Game } from '../lib/game.svelte';
-  import { money } from '../lib/game.svelte';
+  import { money, incidentText } from '../lib/game.svelte';
   import MiniBar from '../lib/design/MiniBar.svelte';
   import StatChip from '../lib/design/StatChip.svelte';
   import Tooltip from '../lib/design/Tooltip.svelte';
@@ -22,6 +22,12 @@
     snap?.aircraft.filter((a) => a.routeId === null).length ?? 0,
   );
   const wornAircraft = $derived(snap?.aircraft.filter((a) => a.condition < 40).length ?? 0);
+  /* What the world is doing, the player's own problems first: a closure at an
+     airport the network uses is a decision, one on the other side of the map
+     is news. */
+  const incidents = $derived(
+    [...(snap?.incidents ?? [])].sort((a, b) => Number(b.affectsMe) - Number(a.affectsMe)),
+  );
   const unstaffedRoutes = $derived(
     snap?.routes.filter((r) => r.assignedAircraft === 0).length ?? 0,
   );
@@ -85,6 +91,31 @@
                 <span>Flugzeuge in schlechtem Zustand — unter 25 % dürfen sie nicht mehr starten.</span>
               </li>
             {/if}
+          </ul>
+        {/if}
+      </article>
+
+      <article class="panel">
+        <h3>Lage</h3>
+        {#if incidents.length === 0}
+          <p class="calm">Ruhige Tage. Kein Wetter, kein Streik, kein Preissprung.</p>
+        {:else}
+          <ul class="todo">
+            {#each incidents as incident, index (index)}
+              <li class:dim={!incident.affectsMe}>
+                <StatChip
+                  value={incident.kind === 'FuelShock' ? 'Sprit' : `${incident.daysLeft} T`}
+                  tone={incident.kind === 'DemandSurge'
+                    ? 'good'
+                    : incident.affectsMe
+                      ? 'bad'
+                      : 'ok'}
+                />
+                <span>
+                  {incidentText(incident.kind, incident.place, incident.severity, incident.daysLeft)}
+                </span>
+              </li>
+            {/each}
           </ul>
         {/if}
       </article>
@@ -179,6 +210,10 @@
     align-items: center;
     gap: var(--space-4);
     font-size: var(--text-base);
+  }
+
+  .todo li.dim {
+    color: var(--fg-muted);
   }
 
   .calm {

@@ -44,6 +44,8 @@ pub struct Snapshot {
     pub fuel_quotes: Vec<FuelQuoteView>,
     /// The charter board.
     pub charters: Vec<CharterView>,
+    /// What the world is doing today.
+    pub incidents: Vec<IncidentView>,
     pub today: LedgerView,
     pub aircraft: Vec<AircraftView>,
     pub routes: Vec<RouteView>,
@@ -152,6 +154,24 @@ pub struct FuelContractView {
 pub struct FuelQuoteView {
     pub days: u32,
     pub price_per_litre: f64,
+}
+
+/// Something the world is doing, as the player sees it.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct IncidentView {
+    /// One of `AirportDisrupted`, `FuelShock`, `DemandSurge`.
+    pub kind: String,
+    /// The airport code, or the two of a city pair joined by a dash. Codes
+    /// rather than sentences: the front end writes the German.
+    pub place: String,
+    /// Share of movements lost, demand added, or the signed fuel move.
+    pub severity: f32,
+    pub days_left: u32,
+    /// Whether the player's own network touches it. The difference between
+    /// news and a problem.
+    pub affects_me: bool,
 }
 
 /// One job on the charter board, as the player sees it.
@@ -296,6 +316,31 @@ impl Snapshot {
                 .map(|days| FuelQuoteView {
                     days,
                     price_per_litre: content.economy.fuel.contract_price(world.fuel.spot, days),
+                })
+                .collect(),
+            incidents: world
+                .incidents
+                .iter()
+                .map(|incident| {
+                    let mine = match (incident.airport, incident.pair) {
+                        (Some(airport), _) => {
+                            crate::slots::player_usage(world).contains_key(&airport)
+                        }
+                        (_, Some((a, b))) => world.routes.iter().any(|(_, route)| {
+                            route.active
+                                && ((route.origin == a && route.destination == b)
+                                    || (route.origin == b && route.destination == a))
+                        }),
+                        // A fuel shock is everybody's business.
+                        _ => true,
+                    };
+                    IncidentView {
+                        kind: format!("{:?}", incident.kind),
+                        place: crate::incidents::describe_where(incident),
+                        severity: incident.severity,
+                        days_left: incident.until_day.saturating_sub(world.time.day()),
+                        affects_me: mine,
+                    }
                 })
                 .collect(),
             charters: world
